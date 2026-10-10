@@ -268,11 +268,14 @@ module mjpegzero_enc_top #(
 
     reg  [15:0]      frame_w, frame_h;   // this frame's dimensions
     reg  [BLK_W-1:0] last_block;         // this frame's block count - 1
-    // (width/16) * (height/8) * 4 - 1; registered, ready one cycle after
-    // frame_w/frame_h are latched (F_QWAIT lasts at least one cycle)
-    /* verilator lint_off WIDTHTRUNC */
-    wire [31:0]      frame_blocks = (frame_w[15:4] * frame_h[15:3]) << 2;
-    /* verilator lint_on WIDTHTRUNC */
+    // (width/16) * (height/8) * 4 - 1 in two register stages (the multiply
+    // and the subtract in one cycle was the critical path): frame_blocks one
+    // cycle after frame_w/frame_h are latched, last_block the cycle after.
+    // F_QWAIT lasts at least two cycles (dims_settled) to cover both.
+    reg  [31:0]      frame_blocks;
+    reg              dims_settled;
+    always @(posedge clk)
+        frame_blocks <= (frame_w[15:4] * frame_h[15:3]) << 2;   // 32-bit context
 
     localparam [1:0] F_IDLE  = 2'd0,
                      F_QWAIT = 2'd1,
@@ -316,6 +319,7 @@ module mjpegzero_enc_top #(
             frame_w           <= IMG_WIDTH[15:0];
             frame_h           <= IMG_HEIGHT[15:0];
             last_block        <= {BLK_W{1'b0}};
+            dims_settled      <= 1'b0;
         end else begin
             frame_start_pulse <= 1'b0;
             frame_done_pulse  <= 1'b0;
@@ -328,15 +332,17 @@ module mjpegzero_enc_top #(
                         frame_restart <= ctrl_restart_interval;
                         frame_w       <= ibuf_strip_w;
                         frame_h       <= ibuf_strip_h;
+                        dims_settled  <= 1'b0;
                         fstate        <= F_QWAIT;
                     end
                 end
                 F_QWAIT: begin
                     /* verilator lint_off WIDTHTRUNC */
-                    last_block <= frame_blocks - 32'd1;
+                    last_block   <= frame_blocks - 32'd1;
                     /* verilator lint_on WIDTHTRUNC */
+                    dims_settled <= 1'b1;
                     // tables_busy sees frame_quality this cycle (registered above)
-                    if (!q_tables_busy) begin
+                    if (dims_settled && !q_tables_busy) begin
                         frame_start_pulse <= 1'b1;
                         frame_active      <= 1'b1;
                         adm_count         <= {BLK_W{1'b0}};

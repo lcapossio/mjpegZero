@@ -312,12 +312,11 @@ architecture rtl of mjpegzero_enc_top is
     signal frame_quality   : std_logic_vector(6 downto 0) := std_logic_vector(to_unsigned(95, 7));
     signal frame_restart   : std_logic_vector(15 downto 0) := (others => '0');
     signal quality_clamped : std_logic_vector(6 downto 0);
-    -- This frame's dimensions and block count - 1. last_block is registered,
-    -- ready one cycle after frame_w/frame_h are latched (F_QWAIT lasts at
-    -- least one cycle).
+    -- This frame's dimensions and block count - 1 (see p_frame_blocks).
     signal frame_w      : unsigned(15 downto 0) := to_unsigned(IMG_WIDTH, 16);
     signal frame_h      : unsigned(15 downto 0) := to_unsigned(IMG_HEIGHT, 16);
-    signal frame_blocks : unsigned(26 downto 0);
+    signal frame_blocks : unsigned(26 downto 0) := (others => '0');
+    signal dims_settled : std_logic := '0';
     signal last_block   : unsigned(BLK_W-1 downto 0) := (others => '0');
     signal frame_w_slv  : std_logic_vector(15 downto 0);  -- VHDL-93: no conversions in port maps
     signal frame_h_slv  : std_logic_vector(15 downto 0);
@@ -460,7 +459,15 @@ begin
     -- Admitting by count keeps every JPEG well formed even when the next
     -- frame's strips are already buffered (back-to-back input).
     -- (width/16) * (height/8) * 4
-    frame_blocks <= (frame_w(15 downto 4) * frame_h(15 downto 3)) & "00";
+    -- (width/16) * (height/8) * 4 in its own register stage (the multiply and
+    -- the subtract in one cycle was the critical path); last_block follows a
+    -- cycle later, and F_QWAIT lasts at least two cycles (dims_settled)
+    p_frame_blocks : process(clk)
+    begin
+        if rising_edge(clk) then
+            frame_blocks <= (frame_w(15 downto 4) * frame_h(15 downto 3)) & "00";
+        end if;
+    end process;
     frame_w_slv  <= std_logic_vector(frame_w);
     frame_h_slv  <= std_logic_vector(frame_h);
 
@@ -483,6 +490,7 @@ begin
                 frame_w <= to_unsigned(IMG_WIDTH, 16);
                 frame_h <= to_unsigned(IMG_HEIGHT, 16);
                 last_block <= (others => '0');
+                dims_settled <= '0';
             else
                 frame_start_pulse <= '0';
                 frame_done_pulse <= '0';
@@ -495,12 +503,14 @@ begin
                             frame_restart <= ctrl_restart_interval;
                             frame_w <= unsigned(ibuf_strip_w);
                             frame_h <= unsigned(ibuf_strip_h);
+                            dims_settled <= '0';
                             fstate <= F_QWAIT;
                         end if;
                     when F_QWAIT =>
                         last_block <= resize(frame_blocks - 1, BLK_W);
+                        dims_settled <= '1';
                         -- tables_busy sees frame_quality this cycle (registered above)
-                        if q_tables_busy = '0' then
+                        if dims_settled = '1' and q_tables_busy = '0' then
                             frame_start_pulse <= '1';
                             frame_active <= '1';
                             adm_count <= (others => '0');
