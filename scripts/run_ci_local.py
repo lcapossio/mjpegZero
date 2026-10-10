@@ -294,6 +294,9 @@ STREAM_VERILOG = [
     ('--lite', '--quality', '95', '--restart', '3', '--gaps'),
     ('--rgb', '--exif', '--restart', '3'),
     ('--width', '4096', '--height', '8', '--frames', '2'),
+    ('--dims', '128x24,64x8,256x16,16x8', '--frames', '5', '--gaps'),
+    ('--width', '64', '--height', '8', '--dims', '2048x8,48x8', '--frames', '3',
+     '--lite', '--restart', '2'),
 ]
 
 # VHDL stream variants, byte-compared against the Verilog testbench
@@ -305,6 +308,7 @@ STREAM_VHDL = [
     _VS + ('--rgb', '--huff-banks', '2', '--restart', '5'),
     _VS + ('--exif', '--quality', '100', '--quality2', '0', '--huff-banks', '4'),
     _VS + ('--lite', '--rgb', '--exif', '--gaps'),
+    _VS + ('--dims', '64x16,32x8,128x8', '--frames', '4', '--restart', '2', '--quality2', '40'),
 ]
 
 

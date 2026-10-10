@@ -19,8 +19,6 @@
 // ============================================================================
 
 module jfif_writer #(
-    parameter IMG_WIDTH    = 1280,
-    parameter IMG_HEIGHT   = 720,
     parameter LITE_MODE    = 0,
     parameter LITE_QUALITY  = 95,   // Quality 1-100, used when LITE_MODE=1
     parameter EXIF_ENABLE   = 0,    // 1 = insert APP1/EXIF segment after APP0
@@ -37,6 +35,10 @@ module jfif_writer #(
     input  wire        frame_done,        // Pulse when scan data is complete
     /* verilator lint_on UNUSEDSIGNAL */
     input  wire [15:0] restart_interval,  // 0 = no DRI marker
+
+    // Frame dimensions for the SOF0 segment (stable from frame_start to EOI)
+    input  wire [15:0] img_width,
+    input  wire [15:0] img_height,
 
     // Q-table read port (from quantizer)
     output reg  [5:0]  qt_rd_addr,
@@ -326,8 +328,9 @@ if (LITE_MODE == 0) begin : g_full_header
         sof0_rom[ 0] = 8'hFF; sof0_rom[ 1] = 8'hC0;
         sof0_rom[ 2] = 8'h00; sof0_rom[ 3] = 8'h11;
         sof0_rom[ 4] = 8'h08;
-        sof0_rom[ 5] = IMG_HEIGHT[15:8]; sof0_rom[ 6] = IMG_HEIGHT[7:0];
-        sof0_rom[ 7] = IMG_WIDTH[15:8];  sof0_rom[ 8] = IMG_WIDTH[7:0];
+        // [5..8] = height/width, substituted from img_height/img_width at runtime
+        sof0_rom[ 5] = 8'h00; sof0_rom[ 6] = 8'h00;
+        sof0_rom[ 7] = 8'h00; sof0_rom[ 8] = 8'h00;
         sof0_rom[ 9] = 8'h03;
         sof0_rom[10] = 8'h01; sof0_rom[11] = 8'h21; sof0_rom[12] = 8'h00;
         sof0_rom[13] = 8'h02; sof0_rom[14] = 8'h11; sof0_rom[15] = 8'h01;
@@ -572,7 +575,13 @@ if (LITE_MODE == 0) begin : g_full_header
 
                 S_SOF0: begin
                     m_axis_tvalid <= 1'b1;
-                    m_axis_tdata  <= sof0_rom[seg_idx[4:0]];
+                    case (seg_idx[4:0])
+                        5'd5:    m_axis_tdata <= img_height[15:8];
+                        5'd6:    m_axis_tdata <= img_height[7:0];
+                        5'd7:    m_axis_tdata <= img_width[15:8];
+                        5'd8:    m_axis_tdata <= img_width[7:0];
+                        default: m_axis_tdata <= sof0_rom[seg_idx[4:0]];
+                    endcase
                     if (seg_idx == 10'd18) begin
                         seg_idx <= 10'd0;
                         if (restart_interval != 16'd0)
@@ -844,11 +853,11 @@ end else begin : g_lite_header
         header_rom[158] = 8'hFF; header_rom[159] = 8'hC0;
         header_rom[160] = 8'h00; header_rom[161] = 8'h11;
         header_rom[162] = 8'h08;
-        // Parameterized dimensions (override default 1280x720)
-        header_rom[163] = IMG_HEIGHT[15:8];
-        header_rom[164] = IMG_HEIGHT[7:0];
-        header_rom[165] = IMG_WIDTH[15:8];
-        header_rom[166] = IMG_WIDTH[7:0];
+        // [163..166] = height/width, substituted from img_height/img_width
+        header_rom[163] = 8'h00;
+        header_rom[164] = 8'h00;
+        header_rom[165] = 8'h00;
+        header_rom[166] = 8'h00;
         header_rom[167] = 8'h03;
         header_rom[168] = 8'h01; header_rom[169] = 8'h21; header_rom[170] = 8'h00;
         header_rom[171] = 8'h02; header_rom[172] = 8'h11; header_rom[173] = 8'h01;
@@ -1096,7 +1105,13 @@ end else begin : g_lite_header
                 // Output ROM bytes — APP0 ends at byte 19, DQT..SOF0 follow at 20..176
                 SL_HDR_PRE: begin
                     m_axis_tvalid <= 1'b1;
-                    m_axis_tdata  <= header_rom[seg_idx];
+                    case (seg_idx)
+                        10'd163: m_axis_tdata <= img_height[15:8];
+                        10'd164: m_axis_tdata <= img_height[7:0];
+                        10'd165: m_axis_tdata <= img_width[15:8];
+                        10'd166: m_axis_tdata <= img_width[7:0];
+                        default: m_axis_tdata <= header_rom[seg_idx];
+                    endcase
                     if (seg_idx == SOF0_END[9:0]) begin
                         seg_idx <= 10'd0;
                         if (restart_interval != 16'd0)

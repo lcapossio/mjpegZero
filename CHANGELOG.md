@@ -6,6 +6,20 @@ All notable changes to mjpegZero are documented here.
 
 ## [Unreleased]
 
+### Added
+- **Runtime frame size.** New `FRAME_DIM` register (0x18) sets the width and
+  height of the next frame. It is latched at that frame's start-of-frame pixel,
+  so it can change between back-to-back frames. Writes are sanitized to whole
+  MCUs and clamped to the build's capacity.
+- **Capacity parameters.** New `MAX_WIDTH`/`MAX_HEIGHT` parameters set that
+  capacity; 0, the default, means `IMG_WIDTH`/`IMG_HEIGHT`. The read-only
+  `CAPS` register (0x1C) reports it.
+- `IMG_WIDTH`/`IMG_HEIGHT` are now the reset (default) size. Verilog and VHDL
+  are both updated. The output at the default size is byte-identical to 0.3.0.
+- `verify_stream.py --dims WxH,...` streams frames of different sizes back to
+  back on iverilog, cocotb-Verilog and cocotb-VHDL. It also checks CAPS and
+  FRAME_DIM sanitizing.
+
 ---
 
 ## [0.3.0] — 2026-10-04

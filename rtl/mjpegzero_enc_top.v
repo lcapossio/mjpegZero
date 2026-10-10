@@ -27,8 +27,10 @@
 module mjpegzero_enc_top #(
     parameter LITE_MODE     = 1,                           // 0 = runtime AXI quality, 1 = fixed synthesis-time quality
     parameter LITE_QUALITY  = 95,                          // Quality 1-100, used when LITE_MODE=1
-    parameter IMG_WIDTH     = 1280,                        // image width in pixels, independent of LITE_MODE
-    parameter IMG_HEIGHT    = 720,                         // image height in pixels, independent of LITE_MODE
+    parameter IMG_WIDTH     = 1280,                        // default frame width (FRAME_DIM reset value), independent of LITE_MODE
+    parameter IMG_HEIGHT    = 720,                         // default frame height (FRAME_DIM reset value), independent of LITE_MODE
+    parameter MAX_WIDTH     = 0,                           // largest runtime width (sizes the line buffers); 0 = IMG_WIDTH
+    parameter MAX_HEIGHT    = 0,                           // largest runtime height (sizes the block counters); 0 = IMG_HEIGHT
     parameter EXIF_ENABLE   = 0,                           // 1 = embed APP1/EXIF segment after APP0
     parameter EXIF_X_RES    = 72,                          // X resolution numerator (DPI if EXIF_RES_UNIT=2)
     parameter EXIF_Y_RES    = 72,                          // Y resolution numerator
@@ -72,17 +74,29 @@ module mjpegzero_enc_top #(
     input  wire        s_axi_rready
 );
 
+    // Effective capacity: MAX_* = 0 means "same as the default frame size"
+    localparam MAX_W = (MAX_WIDTH  != 0) ? MAX_WIDTH  : IMG_WIDTH;
+    localparam MAX_H = (MAX_HEIGHT != 0) ? MAX_HEIGHT : IMG_HEIGHT;
+
     initial begin
         if (IMG_WIDTH <= 0 || IMG_HEIGHT <= 0) begin
             $display("ERROR: IMG_WIDTH and IMG_HEIGHT must be positive");
             $finish;
         end
-        if ((IMG_WIDTH % 16) != 0) begin
-            $display("ERROR: IMG_WIDTH must be a multiple of 16 for 4:2:2 MCUs");
+        if ((IMG_WIDTH % 16) != 0 || (MAX_W % 16) != 0) begin
+            $display("ERROR: IMG_WIDTH and MAX_WIDTH must be multiples of 16 for 4:2:2 MCUs");
             $finish;
         end
-        if ((IMG_HEIGHT % 8) != 0) begin
-            $display("ERROR: IMG_HEIGHT must be a multiple of 8");
+        if ((IMG_HEIGHT % 8) != 0 || (MAX_H % 8) != 0) begin
+            $display("ERROR: IMG_HEIGHT and MAX_HEIGHT must be multiples of 8");
+            $finish;
+        end
+        if (IMG_WIDTH > MAX_W || IMG_HEIGHT > MAX_H) begin
+            $display("ERROR: IMG_WIDTH/IMG_HEIGHT must not exceed MAX_WIDTH/MAX_HEIGHT");
+            $finish;
+        end
+        if (MAX_W > 65520 || MAX_H > 65528) begin
+            $display("ERROR: MAX_WIDTH/MAX_HEIGHT must fit the 16-bit FRAME_DIM fields");
             $finish;
         end
         if (LITE_QUALITY < 1 || LITE_QUALITY > 100) begin
@@ -102,6 +116,8 @@ module mjpegzero_enc_top #(
     wire        ctrl_soft_reset;
     wire [6:0]  ctrl_quality;
     wire [15:0] ctrl_restart_interval;
+    wire [15:0] ctrl_width;
+    wire [15:0] ctrl_height;
     wire        sts_busy;
     wire        sts_frame_done_pulse;
     reg  [31:0] frame_cnt;
@@ -125,6 +141,8 @@ module mjpegzero_enc_top #(
     wire        ibuf_blk_ready;
     wire        ibuf_blk_start;    // Admission: may begin a new block
     wire        ibuf_blk_avail;    // A strip is buffered, blocks waiting
+    wire [15:0] ibuf_strip_w;      // Dimensions of that strip's frame
+    wire [15:0] ibuf_strip_h;
 
     // DCT input conversion (level shift: unsigned 0-255 -> signed -128..127)
     wire signed [11:0] dct_in_data = $signed({4'b0, ibuf_blk_data}) - 12'sd128;
@@ -236,18 +254,25 @@ module mjpegzero_enc_top #(
     // One frame at a time through the pipeline:
     //   F_IDLE : wait until a strip is buffered (and ENABLE), then latch the
     //            frame's QUALITY/RESTART so a register write mid-frame cannot
-    //            desync the tables from the header already sent
-    //   F_QWAIT: wait for the quantizer to rebuild its Q tables, then start
-    //            the JFIF headers
-    //   F_RUN  : admit exactly TOTAL_BLOCKS blocks (block-granular)
+    //            desync the tables from the header already sent, and its
+    //            width/height (carried with the strip from its start of frame)
+    //   F_QWAIT: wait for the quantizer to rebuild its Q tables (and the block
+    //            count to be computed), then start the JFIF headers
+    //   F_RUN  : admit exactly the frame's block count (block-granular)
     //   F_DRAIN: wait for the last EOB (frame_done) and for the JFIF writer to
     //            finish EOI and return to idle, then take the next frame
     // Admitting by count keeps every JPEG well formed even when the next
     // frame's strips are already buffered (back-to-back input).
-    localparam  TOTAL_BLOCKS = (IMG_WIDTH / 16) * (IMG_HEIGHT / 8) * 4;  // 4 blocks per MCU
-    localparam  BLK_W = $clog2(TOTAL_BLOCKS + 1);
-    localparam integer     LAST_BLOCK_I = TOTAL_BLOCKS - 1;
-    localparam [BLK_W-1:0] LAST_BLOCK   = LAST_BLOCK_I[BLK_W-1:0];
+    localparam  MAX_BLOCKS = (MAX_W / 16) * (MAX_H / 8) * 4;  // 4 blocks per MCU
+    localparam  BLK_W = $clog2(MAX_BLOCKS + 1);
+
+    reg  [15:0]      frame_w, frame_h;   // this frame's dimensions
+    reg  [BLK_W-1:0] last_block;         // this frame's block count - 1
+    // (width/16) * (height/8) * 4 - 1; registered, ready one cycle after
+    // frame_w/frame_h are latched (F_QWAIT lasts at least one cycle)
+    /* verilator lint_off WIDTHTRUNC */
+    wire [31:0]      frame_blocks = (frame_w[15:4] * frame_h[15:3]) << 2;
+    /* verilator lint_on WIDTHTRUNC */
 
     localparam [1:0] F_IDLE  = 2'd0,
                      F_QWAIT = 2'd1,
@@ -288,6 +313,9 @@ module mjpegzero_enc_top #(
             restart_trigger   <= 1'b0;
             frame_quality     <= 7'd95;
             frame_restart     <= 16'd0;
+            frame_w           <= IMG_WIDTH[15:0];
+            frame_h           <= IMG_HEIGHT[15:0];
+            last_block        <= {BLK_W{1'b0}};
         end else begin
             frame_start_pulse <= 1'b0;
             frame_done_pulse  <= 1'b0;
@@ -298,10 +326,15 @@ module mjpegzero_enc_top #(
                     if (ctrl_enable && ibuf_blk_avail) begin
                         frame_quality <= quality_clamped;
                         frame_restart <= ctrl_restart_interval;
+                        frame_w       <= ibuf_strip_w;
+                        frame_h       <= ibuf_strip_h;
                         fstate        <= F_QWAIT;
                     end
                 end
                 F_QWAIT: begin
+                    /* verilator lint_off WIDTHTRUNC */
+                    last_block <= frame_blocks - 32'd1;
+                    /* verilator lint_on WIDTHTRUNC */
                     // tables_busy sees frame_quality this cycle (registered above)
                     if (!q_tables_busy) begin
                         frame_start_pulse <= 1'b1;
@@ -313,7 +346,7 @@ module mjpegzero_enc_top #(
                 F_RUN: begin
                     if (blk_emerge) begin
                         adm_count <= adm_count + 1'b1;
-                        if (adm_count == LAST_BLOCK)
+                        if (adm_count == last_block)
                             fstate <= F_DRAIN;
                     end
                 end
@@ -344,7 +377,7 @@ module mjpegzero_enc_top #(
                     // Check restart interval — skip on last MCU to avoid
                     // restart_trigger colliding with frame_done_pulse (both
                     // asserted same cycle causes packer to emit RST instead of EOI)
-                    if (frame_restart != 16'd0 && mcu_count != LAST_BLOCK) begin
+                    if (frame_restart != 16'd0 && mcu_count != last_block) begin
                         if (mcu_in_segment + 16'd1 >= frame_restart) begin
                             restart_trigger <= 1'b1;
                             mcu_in_segment  <= 16'd0;
@@ -355,7 +388,7 @@ module mjpegzero_enc_top #(
                 end
 
                 // Frame complete
-                if (mcu_count == LAST_BLOCK) begin
+                if (mcu_count == last_block) begin
                     mcu_count        <= {BLK_W{1'b0}};
                     mcu_in_segment   <= 16'd0;
                     frame_active     <= 1'b0;
@@ -486,6 +519,10 @@ module mjpegzero_enc_top #(
     // --- AXI4-Lite Register Interface ---
     axi4_lite_regs #(
         .LITE_MODE  (LITE_MODE),
+        .IMG_WIDTH  (IMG_WIDTH),
+        .IMG_HEIGHT (IMG_HEIGHT),
+        .MAX_WIDTH  (MAX_W),
+        .MAX_HEIGHT (MAX_H),
         .LITE_QUALITY (LITE_QUALITY)
     ) u_regs (
         .clk                  (clk),
@@ -511,6 +548,8 @@ module mjpegzero_enc_top #(
         .ctrl_soft_reset      (ctrl_soft_reset),
         .ctrl_quality         (ctrl_quality),
         .ctrl_restart_interval(ctrl_restart_interval),
+        .ctrl_width           (ctrl_width),
+        .ctrl_height          (ctrl_height),
         .sts_busy             (sts_busy),
         .sts_frame_done_pulse (sts_frame_done_pulse),
         .sts_frame_cnt        (frame_cnt),
@@ -519,10 +558,12 @@ module mjpegzero_enc_top #(
 
     // --- Input Buffer ---
     input_buffer #(
-        .IMG_WIDTH  (IMG_WIDTH)
+        .MAX_WIDTH  (MAX_W)
     ) u_input_buffer (
         .clk           (clk),
         .rst_n         (rst_int_n),
+        .cfg_width     (ctrl_width),
+        .cfg_height    (ctrl_height),
         .s_axis_tdata  (vid_yuyv_tdata),
         .s_axis_tvalid (vid_yuyv_tvalid),
         .s_axis_tready (vid_yuyv_tready),
@@ -538,7 +579,9 @@ module mjpegzero_enc_top #(
         /* verilator lint_off PINCONNECTEMPTY */
         .lines_done    (),
         /* verilator lint_on PINCONNECTEMPTY */
-        .blk_avail     (ibuf_blk_avail)
+        .blk_avail     (ibuf_blk_avail),
+        .strip_width   (ibuf_strip_w),
+        .strip_height  (ibuf_strip_h)
     );
 
     // --- 2D DCT ---
@@ -644,8 +687,6 @@ module mjpegzero_enc_top #(
 
     // --- JFIF Writer ---
     jfif_writer #(
-        .IMG_WIDTH    (IMG_WIDTH),
-        .IMG_HEIGHT   (IMG_HEIGHT),
         .LITE_MODE    (LITE_MODE),
         .LITE_QUALITY (LITE_QUALITY),
         .EXIF_ENABLE   (EXIF_ENABLE),
@@ -658,6 +699,8 @@ module mjpegzero_enc_top #(
         .frame_start      (frame_start_pulse),
         .frame_done       (frame_done_pulse),
         .restart_interval (frame_restart),
+        .img_width        (frame_w),
+        .img_height       (frame_h),
         .qt_rd_addr       (qt_rd_addr),
         .qt_rd_is_chroma  (qt_rd_is_chroma),
         .qt_rd_data       (qt_rd_data),

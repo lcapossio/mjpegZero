@@ -130,12 +130,20 @@ output and the sink.
 | 0x0C   | QUALITY    | R/W    | JPEG quality factor (1–100, default 95)|
 | 0x10   | RESTART    | R/W    | Restart interval in MCUs (0 = disabled)|
 | 0x14   | FRAME_SIZE | RO     | JPEG size in bytes (SOI..EOI) of the last completed frame |
+| 0x18   | FRAME_DIM  | R/W    | `[15:0]` width, `[31:16]` height of the next frame (reset `IMG_WIDTH`/`IMG_HEIGHT`) |
+| 0x1C   | CAPS       | RO     | `[15:0]` `MAX_WIDTH`, `[31:16]` `MAX_HEIGHT` |
 
 - **ENABLE = 0** stalls the video input (`s_axis_vid_tready` low); pixels are
   never accepted and dropped. A frame already admitted finishes encoding.
 - **QUALITY and RESTART are latched per frame**, when the encoder starts a
   frame. A write during a frame applies from the next frame, so the headers
   always match the scan. QUALITY 0 is treated as 1 and 101–127 as 100.
+- **FRAME_DIM is latched at each frame's start-of-frame pixel** (`tuser`) and
+  travels with that frame through the pipeline, so it may be rewritten for the
+  next frame while the current one is still encoding. A write is sanitized:
+  width rounded down to a multiple of 16 and clamped to 16..`MAX_WIDTH`, height
+  rounded down to a multiple of 8 and clamped to 8..`MAX_HEIGHT`; read it back
+  to see the size in effect.
 - Writes honor `WSTRB`; AW and W may arrive in any order.
 - Frames may be sent back to back: the next frame's start-of-frame can arrive
   while the previous frame is still being encoded.
@@ -148,8 +156,10 @@ output and the sink.
 |-----------------|---------|------------------------------------------------------------------|
 | `LITE_MODE`     | 1       | 0 = runtime AXI-programmable quality, 1 = fixed synthesis-time quality |
 | `LITE_QUALITY`  | 95      | Synthesis-time quality 1–100, used when LITE_MODE=1             |
-| `IMG_WIDTH`     | 1280    | Input image width in pixels (multiple of 16)                    |
-| `IMG_HEIGHT`    | 720     | Input image height in pixels (multiple of 8)                    |
+| `IMG_WIDTH`     | 1280    | Default frame width in pixels (multiple of 16): the FRAME_DIM reset value |
+| `IMG_HEIGHT`    | 720     | Default frame height in pixels (multiple of 8): the FRAME_DIM reset value |
+| `MAX_WIDTH`     | 0       | Largest runtime width (multiple of 16); sizes the line buffers. 0 = `IMG_WIDTH` |
+| `MAX_HEIGHT`    | 0       | Largest runtime height (multiple of 8); sizes the block counters. 0 = `IMG_HEIGHT` |
 | `EXIF_ENABLE`   | 0       | 1 = embed APP1/EXIF segment immediately after APP0              |
 | `EXIF_X_RES`    | 72      | EXIF XResolution numerator (DPI when `EXIF_RES_UNIT=2`)         |
 | `EXIF_Y_RES`    | 72      | EXIF YResolution numerator                                      |
@@ -165,7 +175,7 @@ output and the sink.
 - **Chroma**: YUV 4:2:2 (H=2, V=1 subsampling)
 - **Tables**: Standard Huffman tables (Annex K), standard quantization tables
 - **Quality**: Runtime via AXI4-Lite register (1–100) in full mode; synthesis-time via `LITE_QUALITY` (1–100, default 95) in lite mode
-- **Resolution**: Parameterizable; validated at 1920×1080, 1280×720, and 640×480
+- **Resolution**: Parameterizable, and selectable per frame at runtime (FRAME_DIM) up to `MAX_WIDTH`×`MAX_HEIGHT`; validated at 1920×1080, 1280×720, and 640×480
 - **Frame rate**: Resolution-dependent; validated presets include 1920x1080 and 1280x720 at 150 MHz
 - **Output**: Complete JFIF files with SOI, APP0, [APP1/EXIF], DQT, SOF0, DHT, SOS, DRI/RST, EOI
 - **EXIF**: Optional APP1/EXIF segment (`EXIF_ENABLE=1`) with XResolution, YResolution, ResolutionUnit IFD0 tags
@@ -180,7 +190,7 @@ Both modes run at 150 MHz, delivering 2,343,750 blocks/sec with ~1 MCU row laten
 | Metric              | Runtime-Quality Mode       | Fixed-Quality Mode              |
 |---------------------|----------------------------|---------------------------------|
 | Use case            | Quality tuning at runtime  | Cost-sensitive fixed-Q streaming |
-| Resolution          | Set by `IMG_WIDTH` / `IMG_HEIGHT` | Set by `IMG_WIDTH` / `IMG_HEIGHT` |
+| Resolution          | FRAME_DIM, up to `MAX_WIDTH` / `MAX_HEIGHT` | FRAME_DIM, up to `MAX_WIDTH` / `MAX_HEIGHT` |
 | Quality             | Runtime adjustable (1–100) | Synthesis-time (1–100, Q95 default) |
 | Pipeline headroom   | Depends on selected resolution | Depends on selected resolution |
 

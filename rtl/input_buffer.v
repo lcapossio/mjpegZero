@@ -22,14 +22,22 @@
 //   - Cb block (8x8, subsampled)
 //   - Cr block (8x8, subsampled)
 //
-// Buffer sizes and addresses are fully parameterized by IMG_WIDTH.
+// Buffer sizes and line stride are set by MAX_WIDTH. The frame's actual
+// width/height (cfg_width/cfg_height) are latched at its start-of-frame word
+// and travel with every strip of that frame, so back-to-back frames of
+// different sizes each use their own dimensions.
 // ============================================================================
 
 module input_buffer #(
-    parameter IMG_WIDTH  = 1280
+    parameter MAX_WIDTH  = 1280
 ) (
     input  wire        clk,
     input  wire        rst_n,
+
+    // Frame dimensions for the next start-of-frame (sanitized by the register
+    // bank: width a multiple of 16 in 16..MAX_WIDTH)
+    input  wire [15:0] cfg_width,
+    input  wire [15:0] cfg_height,
 
     // AXI4-Stream slave input (YUYV 16-bit)
     input  wire [15:0] s_axis_tdata,
@@ -50,16 +58,20 @@ module input_buffer #(
     // Lines-done pulse (8 lines written, blocks ready to read)
     output wire        lines_done,
     // A strip is buffered and the read side is waiting to issue / issuing it
-    output wire        blk_avail
+    output wire        blk_avail,
+    // Dimensions of the frame the strip being read belongs to (valid while
+    // blk_avail)
+    output reg  [15:0] strip_width,
+    output reg  [15:0] strip_height
 );
 
     initial begin
-        if (IMG_WIDTH <= 0) begin
-            $display("ERROR: IMG_WIDTH must be positive");
+        if (MAX_WIDTH <= 0) begin
+            $display("ERROR: MAX_WIDTH must be positive");
             $finish;
         end
-        if ((IMG_WIDTH % 16) != 0) begin
-            $display("ERROR: IMG_WIDTH must be a multiple of 16");
+        if ((MAX_WIDTH % 16) != 0) begin
+            $display("ERROR: MAX_WIDTH must be a multiple of 16");
             $finish;
         end
     end
@@ -67,21 +79,18 @@ module input_buffer #(
     // ========================================================================
     // Derived parameters
     // ========================================================================
-    localparam MCU_COLS = IMG_WIDTH / 16;
-    // Counter widths follow IMG_WIDTH (fixed 11-bit x / 7-bit MCU column
+    localparam MCU_COLS = MAX_WIDTH / 16;
+    // Counter widths follow MAX_WIDTH (fixed 11-bit x / 7-bit MCU column
     // counters silently wrapped above 2048 pixels and hung the encoder).
-    localparam X_W   = (IMG_WIDTH > 1) ? $clog2(IMG_WIDTH) : 1;
+    localparam X_W   = (MAX_WIDTH > 1) ? $clog2(MAX_WIDTH) : 1;
     localparam COL_W = (MCU_COLS  > 1) ? $clog2(MCU_COLS)  : 1;
-    localparam integer     X_LAST_I   = IMG_WIDTH - 1;
-    localparam integer     COL_LAST_I = MCU_COLS - 1;
-    localparam [X_W-1:0]   X_LAST     = X_LAST_I[X_W-1:0];
-    localparam [COL_W-1:0] COL_LAST   = COL_LAST_I[COL_W-1:0];
 
-    // Buffer sizes per bank (8 lines)
-    localparam Y_BANK_SIZE  = 8 * IMG_WIDTH;      // 8 lines of full-res luma
-    localparam CB_BANK_SIZE = 8 * (IMG_WIDTH/2);   // 8 lines of half-res chroma
-    localparam CR_BANK_SIZE = 8 * (IMG_WIDTH/2);
-    localparam CHROMA_WIDTH = IMG_WIDTH / 2;
+    // Buffer sizes per bank (8 lines). The line stride is always MAX_WIDTH,
+    // so the address math stays constant for any runtime width.
+    localparam Y_BANK_SIZE  = 8 * MAX_WIDTH;      // 8 lines of full-res luma
+    localparam CB_BANK_SIZE = 8 * (MAX_WIDTH/2);   // 8 lines of half-res chroma
+    localparam CR_BANK_SIZE = 8 * (MAX_WIDTH/2);
+    localparam CHROMA_WIDTH = MAX_WIDTH / 2;
 
     // Address bit widths (double-buffered)
     localparam Y_ADDR_W  = $clog2(2 * Y_BANK_SIZE);
@@ -139,18 +148,29 @@ module input_buffer #(
     reg lines_done_pending;
     reg rd_bank_pending;
     reg rd_first_pending;     // the pending strip is the first of a frame
+    reg [15:0] rd_w_pending;  // and its frame's dimensions
+    reg [15:0] rd_h_pending;
 
     // ========================================================================
     // Write side state machine
     // ========================================================================
     reg wr_bank;
-    reg [X_W-1:0] wr_x;       // Pixel x position (0..IMG_WIDTH-1)
+    reg [X_W-1:0] wr_x;       // Pixel x position (0..width-1)
     reg [2:0]  wr_line;       // Line within 8-line group (0..7)
     reg        wr_phase;      // 0 = Y+Cb word, 1 = Y+Cr word
     reg        wr_frame_active;
     reg        wr_strip_first; // strip being written is the first of a frame
     reg        wr_8lines_done;
     reg        wr_done_first;  // qualifies wr_8lines_done: that strip was a frame's first
+
+    // Frame dimensions. cfg_* are registered copies of the configuration (one
+    // cycle behind a register write, all three consistent with each other);
+    // a frame takes them at its start-of-frame word and keeps them to the end.
+    reg [15:0]     cfg_w_q, cfg_h_q;
+    reg [X_W-1:0]  cfg_x_last;
+    reg [15:0]     wr_w, wr_h;     // dimensions of the frame being written
+    reg [X_W-1:0]  wr_x_last;      // its last pixel column
+    reg [15:0]     done_w, done_h; // qualify wr_8lines_done: that strip's frame dims
 
     // Write-side ready: the write bank is not being read (double-buffer
     // protection). Do NOT gate with blk_ready, because the write side must fill
@@ -171,6 +191,15 @@ module input_buffer #(
     wire [2:0]     px_line  = wr_sof ? 3'd0 : wr_line;
     wire           px_phase = wr_sof ? 1'b0 : wr_phase;
     wire           px_first = wr_sof ? 1'b1 : wr_strip_first;
+    wire [X_W-1:0] px_x_last = wr_sof ? cfg_x_last : wr_x_last;
+
+    always @(posedge clk) begin
+        cfg_w_q    <= cfg_width;
+        cfg_h_q    <= cfg_height;
+        /* verilator lint_off WIDTHTRUNC */
+        cfg_x_last <= cfg_width - 16'd1;   // wraps correctly when width == 2**X_W
+        /* verilator lint_on WIDTHTRUNC */
+    end
 
     // Power-on initialisation (synthesisable on Xilinx FPGAs via INIT attrs).
     // Required for synchronous-reset style: prevents X propagation through
@@ -185,6 +214,11 @@ module input_buffer #(
         wr_strip_first  = 1'b0;
         wr_8lines_done  = 1'b0;
         wr_done_first   = 1'b0;
+        wr_w            = 16'd0;
+        wr_h            = 16'd0;
+        wr_x_last       = {X_W{1'b0}};
+        done_w          = 16'd0;
+        done_h          = 16'd0;
         y_buf_we        = 1'b0;
         cb_buf_we       = 1'b0;
         cr_buf_we       = 1'b0;
@@ -207,6 +241,11 @@ module input_buffer #(
             wr_strip_first <= 1'b0;
             wr_8lines_done <= 1'b0;
             wr_done_first <= 1'b0;
+            wr_w <= 16'd0;
+            wr_h <= 16'd0;
+            wr_x_last <= {X_W{1'b0}};
+            done_w <= 16'd0;
+            done_h <= 16'd0;
             y_buf_we <= 1'b0;
             cb_buf_we <= 1'b0;
             cr_buf_we <= 1'b0;
@@ -219,12 +258,17 @@ module input_buffer #(
             if (wr_take) begin
                 wr_frame_active <= 1'b1;
                 wr_strip_first  <= px_first;
+                if (wr_sof) begin
+                    wr_w      <= cfg_w_q;
+                    wr_h      <= cfg_h_q;
+                    wr_x_last <= cfg_x_last;
+                end
 
                 // Y sample (always present)
                 y_buf_we <= 1'b1;
                 /* verilator lint_off WIDTHEXPAND */
                 y_buf_waddr <= wr_bank * Y_BANK_SIZE[Y_ADDR_W-1:0]
-                             + {1'b0, px_line} * IMG_WIDTH[Y_ADDR_W-1:0]
+                             + {1'b0, px_line} * MAX_WIDTH[Y_ADDR_W-1:0]
                              + px_x;
                 /* verilator lint_on WIDTHEXPAND */
                 y_buf_wdata <= s_axis_tdata[7:0];
@@ -254,13 +298,17 @@ module input_buffer #(
                 wr_line  <= px_line;
 
                 // End of line
-                if (px_x == X_LAST || s_axis_tlast) begin
+                if (px_x == px_x_last || s_axis_tlast) begin
                     wr_x <= {X_W{1'b0}};
                     wr_phase <= 1'b0;
                     if (px_line == 3'd7) begin
                         wr_line <= 3'd0;
                         wr_8lines_done <= 1'b1;
                         wr_done_first  <= px_first;
+                        // line 7 is never the start-of-frame word, so the
+                        // frame's dimensions are already in wr_w/wr_h
+                        done_w         <= wr_w;
+                        done_h         <= wr_h;
                         wr_strip_first <= 1'b0;
                         wr_bank <= ~wr_bank;
                     end else begin
@@ -280,6 +328,11 @@ module input_buffer #(
     reg [2:0] rd_row;
     reg [2:0] rd_col;
     reg       rd_sof_pending;
+    reg [COL_W-1:0] rd_col_last;  // last MCU column of the strip being read
+
+    // Dimensions of the strip that starts reading this cycle
+    wire [15:0] sel_w = wr_8lines_done ? done_w : rd_w_pending;
+    wire [15:0] sel_h = wr_8lines_done ? done_h : rd_h_pending;
 
     // rd_valid_pipe declared above (forward declaration for BRAM clock enable)
     reg       rd_sob_pipe;
@@ -314,6 +367,11 @@ module input_buffer #(
             lines_done_pending <= 1'b0;
             rd_bank_pending <= 1'b0;
             rd_first_pending <= 1'b0;
+            rd_w_pending <= 16'd0;
+            rd_h_pending <= 16'd0;
+            rd_col_last <= {COL_W{1'b0}};
+            strip_width <= 16'd0;
+            strip_height <= 16'd0;
         end else begin
             rd_valid_pipe <= 1'b0;
             rd_sob_pipe <= 1'b0;
@@ -327,6 +385,8 @@ module input_buffer #(
                 lines_done_pending <= 1'b1;
                 rd_bank_pending    <= ~wr_bank;
                 rd_first_pending   <= wr_done_first;
+                rd_w_pending       <= done_w;
+                rd_h_pending       <= done_h;
             end
 
             case (rd_state)
@@ -335,6 +395,9 @@ module input_buffer #(
                         rd_active   <= 1'b1;
                         rd_bank     <= wr_8lines_done ? ~wr_bank : rd_bank_pending;
                         rd_sof_pending <= wr_8lines_done ? wr_done_first : rd_first_pending;
+                        strip_width    <= sel_w;
+                        strip_height   <= sel_h;
+                        rd_col_last    <= sel_w[COL_W+3:4] - 1'b1;  // width/16 - 1 (wraps for MAX)
                         rd_mcu_col  <= {COL_W{1'b0}};
                         rd_comp     <= 2'd0;
                         rd_row      <= 3'd0;
@@ -361,13 +424,13 @@ module input_buffer #(
                         case (rd_comp)
                             2'd0: begin // Y block 0 (left)
                                 y_buf_raddr <= rd_bank * Y_BANK_SIZE[Y_ADDR_W-1:0]
-                                             + {1'b0, rd_row} * IMG_WIDTH[Y_ADDR_W-1:0]
+                                             + {1'b0, rd_row} * MAX_WIDTH[Y_ADDR_W-1:0]
                                              + {1'b0, rd_mcu_col} * {{(Y_ADDR_W-5){1'b0}}, 5'd16}
                                              + {{(Y_ADDR_W-3){1'b0}}, rd_col};
                             end
                             2'd1: begin // Y block 1 (right)
                                 y_buf_raddr <= rd_bank * Y_BANK_SIZE[Y_ADDR_W-1:0]
-                                             + {1'b0, rd_row} * IMG_WIDTH[Y_ADDR_W-1:0]
+                                             + {1'b0, rd_row} * MAX_WIDTH[Y_ADDR_W-1:0]
                                              + {1'b0, rd_mcu_col} * {{(Y_ADDR_W-5){1'b0}}, 5'd16}
                                              + {{(Y_ADDR_W-4){1'b0}}, 4'd8}
                                              + {{(Y_ADDR_W-3){1'b0}}, rd_col};
@@ -397,7 +460,7 @@ module input_buffer #(
                                 if (rd_comp == 2'd3) begin
                                     rd_comp <= 2'd0;
                                     rd_mcu_col <= rd_mcu_col + 1'b1;
-                                    if (rd_mcu_col == COL_LAST) begin
+                                    if (rd_mcu_col == rd_col_last) begin
                                         rd_state <= RD_IDLE;
                                         rd_active <= 1'b0;
                                     end

@@ -7,8 +7,6 @@ use ieee.numeric_std.all;
 
 entity jfif_writer is
     generic (
-        IMG_WIDTH     : natural := 1280;
-        IMG_HEIGHT    : natural := 720;
         LITE_MODE     : natural := 0;
         LITE_QUALITY  : natural := 95;
         EXIF_ENABLE   : natural := 0;
@@ -22,6 +20,9 @@ entity jfif_writer is
         frame_start      : in  std_logic;
         frame_done       : in  std_logic;
         restart_interval : in  std_logic_vector(15 downto 0);
+        -- Frame dimensions for the SOF0 segment (stable from frame_start to EOI)
+        img_width        : in  std_logic_vector(15 downto 0);
+        img_height       : in  std_logic_vector(15 downto 0);
         qt_rd_addr       : out std_logic_vector(5 downto 0);
         qt_rd_is_chroma  : out std_logic;
         qt_rd_data       : in  std_logic_vector(7 downto 0);
@@ -134,15 +135,6 @@ architecture rtl of jfif_writer is
         return std_logic_vector(to_unsigned(v mod 256, 8));
     end function;
 
-    function hi16(v : natural) return std_logic_vector is
-    begin
-        return b((v / 256) mod 256);
-    end function;
-
-    function lo16(v : natural) return std_logic_vector is
-    begin
-        return b(v mod 256);
-    end function;
 
     function le_byte(v : natural; idx : natural) return std_logic_vector is
     begin
@@ -236,8 +228,7 @@ architecture rtl of jfif_writer is
 
         rom(158) := x"FF"; rom(159) := x"C0";
         rom(160) := x"00"; rom(161) := x"11"; rom(162) := x"08";
-        rom(163) := hi16(IMG_HEIGHT); rom(164) := lo16(IMG_HEIGHT);
-        rom(165) := hi16(IMG_WIDTH);  rom(166) := lo16(IMG_WIDTH);
+        -- rom(163..166) = height/width, substituted from img_height/img_width
         rom(167) := x"03";
         rom(168) := x"01"; rom(169) := x"21"; rom(170) := x"00";
         rom(171) := x"02"; rom(172) := x"11"; rom(173) := x"01";
@@ -305,7 +296,13 @@ begin
 
                         when SL_HDR_PRE =>
                             m_axis_tvalid <= '1';
-                            m_axis_tdata <= LITE_HEADER_ROM(idx);
+                            case idx is
+                                when 163 => m_axis_tdata <= img_height(15 downto 8);
+                                when 164 => m_axis_tdata <= img_height(7 downto 0);
+                                when 165 => m_axis_tdata <= img_width(15 downto 8);
+                                when 166 => m_axis_tdata <= img_width(7 downto 0);
+                                when others => m_axis_tdata <= LITE_HEADER_ROM(idx);
+                            end case;
                             if lite_idx = 176 then
                                 lite_idx <= (others => '0');
                                 if unsigned(restart_interval) /= 0 then
@@ -529,10 +526,10 @@ begin
                             when 2 => m_axis_tdata <= x"00";
                             when 3 => m_axis_tdata <= x"11";
                             when 4 => m_axis_tdata <= x"08";
-                            when 5 => m_axis_tdata <= hi16(IMG_HEIGHT);
-                            when 6 => m_axis_tdata <= lo16(IMG_HEIGHT);
-                            when 7 => m_axis_tdata <= hi16(IMG_WIDTH);
-                            when 8 => m_axis_tdata <= lo16(IMG_WIDTH);
+                            when 5 => m_axis_tdata <= img_height(15 downto 8);
+                            when 6 => m_axis_tdata <= img_height(7 downto 0);
+                            when 7 => m_axis_tdata <= img_width(15 downto 8);
+                            when 8 => m_axis_tdata <= img_width(7 downto 0);
                             when 9 => m_axis_tdata <= x"03";
                             when 10 => m_axis_tdata <= x"01";
                             when 11 => m_axis_tdata <= x"21";
