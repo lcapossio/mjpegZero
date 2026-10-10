@@ -35,6 +35,8 @@ Optional stress knobs:
                  still encoding); the encoder is built with IMG = --width x
                  --height and MAX = the largest size (or --max-width/--max-height).
                  Also checks CAPS and the FRAME_DIM write sanitizing
+  --dims-early   with --dims: write frame k+1's size halfway through frame k's
+                 input (frame k must keep the size latched at its own SOF)
 
 Simulator (--sim):
   iverilog        sim/tb_iverilog.sv STREAM mode (default)
@@ -343,6 +345,8 @@ def run_iverilog(args, build, rtl_dir):
         defines['TB_NUM_VEC'] = sum(w * h for w, h in args.frame_dims)
         defines['TB_MAX_WIDTH'] = args.max_width
         defines['TB_MAX_HEIGHT'] = args.max_height
+        if args.dims_early:
+            defines['DIMS_EARLY'] = 1
 
     vvp_out = os.path.join(build, 'sim.vvp')
     cmd = ([iverilog, '-g2012', '-o', vvp_out]
@@ -384,6 +388,7 @@ def run_cocotb(args, build, lang):
         'STREAM_TOGGLE_EN': int(args.toggle_enable),
         'STREAM_DIMS': ','.join(f'{w}x{h}' for w, h in args.frame_dims) if args.dims else '',
         'STREAM_MAX_W': args.max_width, 'STREAM_MAX_H': args.max_height,
+        'STREAM_DIMS_EARLY': int(args.dims_early),
     }
     if args.quality2 is not None:
         env['STREAM_QUALITY2'] = args.quality2
@@ -435,6 +440,8 @@ def main():
     ap.add_argument('--exif', action='store_true')
     ap.add_argument('--dims', default=None,
                     help='per-frame sizes WxH[,WxH...] (runtime FRAME_DIM)')
+    ap.add_argument('--dims-early', action='store_true',
+                    help='with --dims: write the next size mid-frame')
     ap.add_argument('--max-width', type=int, default=None)
     ap.add_argument('--max-height', type=int, default=None)
     ap.add_argument('--sim', default='iverilog',
@@ -453,6 +460,8 @@ def main():
         except ValueError:
             sys.exit('ERROR: --dims takes WxH[,WxH...]')
     args.frame_dims = [sizes[k % len(sizes)] for k in range(args.frames)]
+    if args.dims_early and not args.dims:
+        sys.exit('ERROR: --dims-early needs --dims')
     if args.max_width is None:
         args.max_width = max([args.width] + [w for w, _ in sizes])
     if args.max_height is None:
@@ -474,7 +483,8 @@ def main():
            + (f"_hb{args.huff_banks}" if args.huff_banks != 8 else '')
            + ('_rgb' if args.rgb else '') + ('_exif' if args.exif else '')
            + (('_d' + '-'.join(f'{w}x{h}' for w, h in sizes)
-               + f'_max{args.max_width}x{args.max_height}') if args.dims else ''))
+               + f'_max{args.max_width}x{args.max_height}'
+               + ('_early' if args.dims_early else '')) if args.dims else ''))
     build = os.path.join(BUILD_ROOT, tag)
     os.makedirs(os.path.join(build, 'test_vectors'), exist_ok=True)
 

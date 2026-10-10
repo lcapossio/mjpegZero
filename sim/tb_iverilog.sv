@@ -150,6 +150,9 @@ module tb_iverilog;
 // one {height, width} word per frame, written to FRAME_DIM (0x18) before that
 // frame's first pixel, and TB_NUM_VEC is the total pixel count of all frames.
 // FRAME_DIMS also checks CAPS and the FRAME_DIM write sanitizing.
+// DIMS_EARLY (with FRAME_DIMS): write frame k+1's size halfway through frame
+// k's input instead, so frame k must keep the size latched at its own
+// start-of-frame pixel.
 `ifdef TB_MAX_WIDTH
     localparam MAX_WIDTH = `TB_MAX_WIDTH;
 `else
@@ -164,6 +167,11 @@ module tb_iverilog;
     localparam TB_FRAME_DIMS = 1;
 `else
     localparam TB_FRAME_DIMS = 0;
+`endif
+`ifdef DIMS_EARLY
+    localparam TB_DIMS_EARLY = 1;
+`else
+    localparam TB_DIMS_EARLY = 0;
 `endif
 
     // ========================================================================
@@ -538,8 +546,10 @@ module tb_iverilog;
                 // previous frame is still being encoded
                 fw = frame_dims[frame_num][15:0];
                 fh = frame_dims[frame_num][31:16];
-                wait(!axi_busy);
-                axi_write(5'h18, frame_dims[frame_num]);
+                if (!TB_DIMS_EARLY || frame_num == 0) begin
+                    wait(!axi_busy);
+                    axi_write(5'h18, frame_dims[frame_num]);
+                end
             end
             $display("[%0t] Feeding frame %0d/%0d (%0dx%0d, %0d pixels)...",
                      $time, frame_num, TB_NUM_FRAMES - 1, fw, fh, fw * fh);
@@ -558,6 +568,15 @@ module tb_iverilog;
                             s_axis_vid_tvalid = 0;
                             repeat(gap_cycles) @(negedge clk);
                         end
+                    end
+                    if (TB_FRAME_DIMS && TB_DIMS_EARLY && y == fh / 2 && x == 0 &&
+                        frame_num < TB_NUM_FRAMES - 1) begin
+                        // next frame's size, mid-frame (the previous word was
+                        // accepted at the last posedge: drop valid first)
+                        @(negedge clk);
+                        s_axis_vid_tvalid = 0;
+                        wait(!axi_busy);
+                        axi_write(5'h18, frame_dims[frame_num + 1]);
                     end
                     @(negedge clk);
                     s_axis_vid_tvalid = 1;

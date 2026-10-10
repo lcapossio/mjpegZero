@@ -18,6 +18,8 @@
 #   STREAM_DIMS      (optional) per-frame sizes "WxH,WxH,..." written to
 #                    FRAME_DIM before each frame's first pixel; also checks
 #                    CAPS (STREAM_MAX_W/H) and the FRAME_DIM write sanitizing
+#   STREAM_DIMS_EARLY 1 = write frame k+1's size halfway through frame k's
+#                    input instead (frame k keeps its start-of-frame size)
 
 import os
 import random
@@ -42,6 +44,7 @@ DIMS = [tuple(int(v) for v in d.split("x"))
 MAX_W = int(os.environ.get("STREAM_MAX_W", W))
 MAX_H = int(os.environ.get("STREAM_MAX_H", H))
 FRAME_DIMS = DIMS or [(W, H)] * FRAMES
+DIMS_EARLY = os.environ.get("STREAM_DIMS_EARLY", "0") == "1"
 
 
 def _i(sig):
@@ -199,7 +202,7 @@ async def stream(dut):
     idx = 0
     for f in range(FRAMES):
         fw, fh = FRAME_DIMS[f]
-        if DIMS:
+        if DIMS and (not DIMS_EARLY or f == 0):
             # takes effect at this frame's start-of-frame word, while the
             # previous frame is still being encoded (drop valid first so the
             # previous frame's last word is not accepted again)
@@ -209,6 +212,12 @@ async def stream(dut):
         for y in range(fh):
             if f == 0 and y == fh // 2:
                 cocotb.start_soon(mid_frame())
+            if DIMS and DIMS_EARLY and y == fh // 2 and f + 1 < FRAMES:
+                # next frame's size, mid-frame (drop valid first)
+                await FallingEdge(dut.clk)
+                dut.s_axis_vid_tvalid.value = 0
+                nw, nh = FRAME_DIMS[f + 1]
+                await axi.write(0x18, (nh << 16) | nw)
             for x in range(fw):
                 await FallingEdge(dut.clk)
                 if GAPS:

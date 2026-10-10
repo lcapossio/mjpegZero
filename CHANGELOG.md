@@ -17,8 +17,9 @@ All notable changes to mjpegZero are documented here.
 - `IMG_WIDTH`/`IMG_HEIGHT` are now the reset (default) size. Verilog and VHDL
   are both updated. The output at the default size is byte-identical to 0.3.0.
 - `verify_stream.py --dims WxH,...` streams frames of different sizes back to
-  back on iverilog, cocotb-Verilog and cocotb-VHDL. It also checks CAPS and
-  FRAME_DIM sanitizing.
+  back on iverilog, cocotb-Verilog and cocotb-VHDL; `--dims-early` writes the
+  next size mid-frame to prove it is latched at the start-of-frame pixel. It
+  also checks CAPS and FRAME_DIM sanitizing.
 
 ---
 
