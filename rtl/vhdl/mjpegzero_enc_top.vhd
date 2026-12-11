@@ -64,7 +64,7 @@ end entity mjpegzero_enc_top;
 architecture rtl of mjpegzero_enc_top is
 
     component axi4_lite_regs is
-        generic (LITE_MODE : natural);
+        generic (LITE_MODE : natural; LITE_QUALITY : natural);
         port (
             clk : in std_logic; rst_n : in std_logic;
             s_axi_awaddr : in std_logic_vector(4 downto 0);
@@ -551,7 +551,7 @@ begin
     end generate;
 
     u_regs : axi4_lite_regs
-        generic map (LITE_MODE => LITE_MODE)
+        generic map (LITE_MODE => LITE_MODE, LITE_QUALITY => LITE_QUALITY)
         port map (
             clk => clk, rst_n => rst_n,
             s_axi_awaddr => s_axi_awaddr, s_axi_awvalid => s_axi_awvalid,

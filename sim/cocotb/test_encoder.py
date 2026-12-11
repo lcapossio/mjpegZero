@@ -11,7 +11,8 @@
 # against the committed Python golden reference (reused from verify_rtl_sim).
 #
 # Config comes from env (set by test_runner.py) so this file is location- and
-# OS-independent: ENC_TV_DIR, ENC_PY_DIR, ENC_REF, ENC_QUALITY, ENC_FRAMES.
+# OS-independent: ENC_TV_DIR, ENC_PY_DIR, ENC_REF, ENC_QUALITY, ENC_LITE_MODE,
+# ENC_FRAMES.
 
 import os
 import sys
@@ -24,6 +25,7 @@ from cocotb.triggers import RisingEdge, FallingEdge
 TV_DIR = Path(os.environ["ENC_TV_DIR"])
 REF = Path(os.environ["ENC_REF"])
 QUALITY = int(os.environ.get("ENC_QUALITY", "95"))
+LITE_MODE = os.environ.get("ENC_LITE_MODE", "1") == "1"
 FRAMES = int(os.environ.get("ENC_FRAMES", "1"))
 EXPECT_MIN_PIPE_DEPTH = int(os.environ.get("ENC_EXPECT_MIN_PIPE_DEPTH", "0"))
 
@@ -88,12 +90,12 @@ async def monitor_huffman_window(dut, stats):
         stats["max_depth"] = max(stats["max_depth"], computed_depth)
 
 
-async def axi_write(dut, addr, data):
+async def axi_write(dut, addr, data, strobe=0xF):
     await RisingEdge(dut.clk)
     dut.s_axi_awaddr.value = addr
     dut.s_axi_awvalid.value = 1
     dut.s_axi_wdata.value = data
-    dut.s_axi_wstrb.value = 0xF
+    dut.s_axi_wstrb.value = strobe
     dut.s_axi_wvalid.value = 1
     dut.s_axi_bready.value = 1
     aw = w = False
@@ -107,12 +109,40 @@ async def axi_write(dut, addr, data):
             dut.s_axi_wvalid.value = 0
         if aw and w:
             break
+    else:
+        raise AssertionError(f"AXI write timed out at 0x{addr:02X}")
     for _ in range(200):
         if _i(dut.s_axi_bvalid):
-            break
+            assert int(dut.s_axi_bresp.value) == 0, f"AXI write failed at 0x{addr:02X}"
+            await RisingEdge(dut.clk)
+            dut.s_axi_bready.value = 0
+            return
         await RisingEdge(dut.clk)
-    await RisingEdge(dut.clk)
-    dut.s_axi_bready.value = 0
+    raise AssertionError(f"AXI write response timed out at 0x{addr:02X}")
+
+
+async def axi_read(dut, addr):
+    await FallingEdge(dut.clk)
+    dut.s_axi_araddr.value = addr
+    dut.s_axi_arvalid.value = 1
+    for _ in range(200):
+        await RisingEdge(dut.clk)
+        if _i(dut.s_axi_arready):
+            break
+    else:
+        raise AssertionError(f"AXI read timed out at 0x{addr:02X}")
+    await FallingEdge(dut.clk)
+    dut.s_axi_arvalid.value = 0
+    dut.s_axi_rready.value = 1
+    for _ in range(200):
+        await RisingEdge(dut.clk)
+        if _i(dut.s_axi_rvalid):
+            assert int(dut.s_axi_rresp.value) == 0, f"AXI read failed at 0x{addr:02X}"
+            data = int(dut.s_axi_rdata.value)
+            await FallingEdge(dut.clk)
+            dut.s_axi_rready.value = 0
+            return data
+    raise AssertionError(f"AXI read response timed out at 0x{addr:02X}")
 
 
 async def feed_frame(dut, vid):
@@ -167,8 +197,18 @@ async def golden(dut):
     dut._log.info("reset released")
     cocotb.start_soon(capture())
     cocotb.start_soon(monitor_huffman_window(dut, huff_window))
+    quality_addr = 0x0C
+    reset_quality = QUALITY if LITE_MODE else 95
+    assert await axi_read(dut, quality_addr) == reset_quality, "QUALITY reset readback"
+    if LITE_MODE:
+        other_quality = 72 if QUALITY != 72 else 73
+        for strobe in (0xF, 0x1):
+            await axi_write(dut, quality_addr, other_quality, strobe=strobe)
+            assert await axi_read(dut, quality_addr) == QUALITY, "Lite QUALITY changed after write"
+
     await axi_write(dut, 0x00, 0x1)      # CTRL: enable
-    await axi_write(dut, 0x0C, QUALITY)  # QUALITY (full mode; ignored in lite)
+    await axi_write(dut, quality_addr, QUALITY)
+    assert await axi_read(dut, quality_addr) == QUALITY, "QUALITY readback after configuration"
     for _ in range(600):
         await RisingEdge(dut.clk)
     dut._log.info(f"AXI configured; vid tready={_i(dut.s_axis_vid_tready)}")

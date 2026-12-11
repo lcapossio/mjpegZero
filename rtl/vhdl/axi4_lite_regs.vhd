@@ -7,7 +7,8 @@ use ieee.numeric_std.all;
 
 entity axi4_lite_regs is
     generic (
-        LITE_MODE : natural := 0
+        LITE_MODE : natural := 0;
+        LITE_QUALITY : natural := 95
     );
     port (
         clk   : in  std_logic;
@@ -115,7 +116,11 @@ begin
                 wr_strb <= (others => '0');
                 reg_ctrl <= (others => '0');
                 reg_status <= (others => '0');
-                reg_quality <= std_logic_vector(to_unsigned(95, 32));
+                if LITE_MODE = 0 then
+                    reg_quality <= std_logic_vector(to_unsigned(95, 32));
+                else
+                    reg_quality <= std_logic_vector(to_unsigned(LITE_QUALITY, 32));
+                end if;
                 reg_restart <= (others => '0');
             else
                 if s_axi_awvalid = '1' and awready_i = '1' then
