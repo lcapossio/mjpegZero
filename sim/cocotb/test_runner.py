@@ -95,6 +95,7 @@ def main():
     os.environ["ENC_PY_DIR"] = str(PY_DIR)
     os.environ["ENC_REF"] = str(ref)
     os.environ["ENC_QUALITY"] = str(quality)
+    os.environ["ENC_LITE_MODE"] = "1" if lite else "0"
     os.environ["ENC_FRAMES"] = str(frames)
     os.environ.setdefault("ENC_EXPECT_MIN_PIPE_DEPTH", "3")
 
