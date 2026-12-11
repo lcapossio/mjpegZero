@@ -485,7 +485,8 @@ module mjpegzero_enc_top #(
 
     // --- AXI4-Lite Register Interface ---
     axi4_lite_regs #(
-        .LITE_MODE  (LITE_MODE)
+        .LITE_MODE  (LITE_MODE),
+        .LITE_QUALITY (LITE_QUALITY)
     ) u_regs (
         .clk                  (clk),
         .rst_n                (rst_n),

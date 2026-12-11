@@ -9,13 +9,15 @@
 //   0x00: CTRL       [0]=enable, [1]=soft_reset
 //   0x04: STATUS     [0]=busy, [1]=frame_done (W1C)
 //   0x08: FRAME_CNT  (RO) completed frame count
-//   0x0C: QUALITY    [6:0]=quality factor (1-100, default 95)
+//   0x0C: QUALITY    [6:0]=quality factor (1-100, runtime reset 95)
+//                    Lite mode reads LITE_QUALITY and ignores writes
 //   0x10: RESTART    [15:0]=restart interval in MCUs (0=disabled)
 //   0x14: FRAME_SIZE (RO) byte count of last completed frame
 // ============================================================================
 
 module axi4_lite_regs #(
-    parameter LITE_MODE = 0     // 1 = quality fixed at 95, writes ignored
+    parameter LITE_MODE = 0,       // 1 = fixed quality, writes ignored
+    parameter [31:0] LITE_QUALITY = 32'd95
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -106,7 +108,7 @@ module axi4_lite_regs #(
             wr_strb       <= 4'd0;
             reg_ctrl      <= 32'd0;
             reg_status    <= 32'd0;
-            reg_quality   <= 32'd95;
+            reg_quality   <= (LITE_MODE == 0) ? 32'd95 : LITE_QUALITY;
             reg_restart   <= 32'd0;
         end else begin
             if (s_axi_awvalid && s_axi_awready) begin
