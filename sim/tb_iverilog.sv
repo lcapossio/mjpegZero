@@ -57,6 +57,11 @@ module tb_iverilog;
     localparam TB_TEST_QUALITY = 95;
 `endif
 
+`ifdef VERIFY_AXI_REGS
+    localparam [31:0] TB_EXPECTED_QUALITY = TB_LITE_MODE ? TB_LITE_QUALITY : TB_TEST_QUALITY;
+    localparam [31:0] TB_LITE_QUALITY_WRITE = (TB_LITE_QUALITY == 50) ? 75 : 50;
+`endif
+
 `ifdef EXIF_ENABLE
     localparam TB_EXIF_ENABLE   = 1;
 `else
@@ -560,17 +565,15 @@ module tb_iverilog;
         $display("AXI REGISTER CHECKS");
         $display("====================================");
 
-        // QUALITY register readback
+        // A write of a different value must leave Lite quality unchanged.
+        if (TB_LITE_MODE == 1)
+            axi_write(5'h0C, TB_LITE_QUALITY_WRITE);
         axi_read(5'h0C, reg_val);
-        if (TB_LITE_MODE == 0 && reg_val[6:0] == TB_TEST_QUALITY[6:0]) begin
-            $display("PASS: QUALITY reg = %0d", reg_val[6:0]);
-            pass_cnt = pass_cnt + 1;
-        end else if (TB_LITE_MODE == 1 && reg_val[6:0] == 7'd95) begin
-            $display("PASS: QUALITY reg = 95 (LITE_MODE; write ignored as expected)");
+        if (reg_val == TB_EXPECTED_QUALITY) begin
+            $display("PASS: QUALITY reg = %0d", reg_val);
             pass_cnt = pass_cnt + 1;
         end else begin
-            $display("FAIL: QUALITY reg = %0d (expected %0d)", reg_val[6:0],
-                     TB_LITE_MODE ? 7'd95 : TB_TEST_QUALITY[6:0]);
+            $display("FAIL: QUALITY reg = %0d (expected %0d)", reg_val, TB_EXPECTED_QUALITY);
             fail_cnt = fail_cnt + 1;
         end
 
