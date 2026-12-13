@@ -124,12 +124,16 @@ module axi4_lite_regs #(
         /* verilator lint_on UNUSEDSIGNAL */
         reg   [15:0] w, h;
         begin
+            // Function locals, not state: Verilator 5.032 still flags them
+            // BLKSEQ when the function is called from a clocked block
+            /* verilator lint_off BLKSEQ */
             w = {v[15:4], 4'd0};
             h = {v[31:19], 3'd0};
             if (w < 16'd16) w = 16'd16;
             if (w > W_MAX)  w = W_MAX;
             if (h < 16'd8)  h = 16'd8;
             if (h > H_MAX)  h = H_MAX;
+            /* verilator lint_on BLKSEQ */
             dim_sanitize = {h, w};
         end
     endfunction
