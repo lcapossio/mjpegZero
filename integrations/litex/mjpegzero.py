@@ -26,7 +26,6 @@ _COMMON_SOURCES = (
     "dct_1d.v",
     "dct_2d.v",
     "quantizer.v",
-    "zigzag_reorder.v",
     "huffman_encoder.v",
     "bitstream_packer.v",
     "jfif_writer.v",

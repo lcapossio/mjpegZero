@@ -587,7 +587,10 @@ endgenerate
     reg        p1_sof;
     reg        p1_sob;
 
-    wire [5:0] lookup_idx = in_sob ? 6'd0 : coeff_idx;
+    // Coefficients arrive in the DCT's column-major order (stream index
+    // c = {u, v} carries F[v][u]); the tables are raster-ordered, so look up
+    // the transposed index {c[2:0], c[5:3]}.
+    wire [5:0] lookup_idx = in_sob ? 6'd0 : {coeff_idx[2:0], coeff_idx[5:3]};
 
     reg        latched_is_chroma;
     wire       is_chroma_now = (comp_id >= 2'd2);

@@ -59,7 +59,6 @@ set src_files [list \
     $vhdl_dir/huffman_encoder.vhd \
     $vhdl_dir/bitstream_packer.vhd \
     $vhdl_dir/rgb_to_ycbcr.vhd \
-    $vhdl_dir/zigzag_reorder.vhd \
     $vhdl_dir/jfif_writer.vhd \
     $vhdl_dir/mjpegzero_enc_top.vhd \
     $vhdl_dir/synth_timing_wrapper.vhd \

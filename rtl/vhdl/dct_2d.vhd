@@ -1,6 +1,19 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright (c) 2026 Leonardo Capossio - bard0 design
 
+-- ============================================================================
+-- 2D 8x8 Forward DCT - VHDL mirror of rtl/dct_2d.v
+-- ============================================================================
+-- Row DCT -> transpose buffer -> column DCT -> output register.
+-- Input:  8x8 block, 12-bit signed samples, streamed row by row
+-- Output: 8x8 block, 16-bit signed coefficients, streamed in COLUMN-MAJOR
+--         order: output c = {u, v} (u in c(5:3), v in c(2:0)) carries
+--         F[v][u]. The quantizer looks its Q-table up at the raster index
+--         {c(2:0), c(5:3)} and the Huffman input ring writes each coefficient
+--         straight to its zigzag position, so no output transpose or zigzag
+--         buffer is needed.
+-- ============================================================================
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -65,16 +78,6 @@ architecture rtl of dct_2d is
     signal col_dct_out_valid : std_logic;
     signal col_dct_out_data  : std_logic_vector(15 downto 0);
     signal col_dct_out_last_unused : std_logic;
-
-    signal obuf0 : dct_buf_t := (others => (others => '0'));
-    signal obuf1 : dct_buf_t := (others => (others => '0'));
-    signal obuf_wr_sel     : std_logic := '0';
-    signal obuf_wr_cnt     : unsigned(5 downto 0) := (others => '0');
-    signal obuf_block_done : std_logic := '0';
-
-    signal obuf_rd_active : std_logic := '0';
-    signal obuf_rd_cnt    : unsigned(5 downto 0) := (others => '0');
-    signal obuf_rd_sel    : std_logic := '0';
 
     signal out_valid_r : std_logic := '0';
     signal out_data_r  : std_logic_vector(15 downto 0) := (others => '0');
@@ -222,67 +225,16 @@ begin
             out_last => col_dct_out_last_unused
         );
 
+    -- Output register: the column DCT's column-major stream, passed on as is
     process (clk)
     begin
         if rising_edge(clk) then
             if rst_n = '0' then
-                obuf_wr_sel <= '0';
-                obuf_wr_cnt <= (others => '0');
-                obuf_block_done <= '0';
-            else
-                obuf_block_done <= '0';
-                if col_dct_out_valid = '1' then
-                    if obuf_wr_sel = '0' then
-                        obuf0(to_integer(obuf_wr_cnt)) <= col_dct_out_data;
-                    else
-                        obuf1(to_integer(obuf_wr_cnt)) <= col_dct_out_data;
-                    end if;
-
-                    if obuf_wr_cnt = 63 then
-                        obuf_wr_cnt <= (others => '0');
-                        obuf_wr_sel <= not obuf_wr_sel;
-                        obuf_block_done <= '1';
-                    else
-                        obuf_wr_cnt <= obuf_wr_cnt + 1;
-                    end if;
-                end if;
-            end if;
-        end if;
-    end process;
-
-    process (clk)
-        variable addr : natural;
-    begin
-        if rising_edge(clk) then
-            if rst_n = '0' then
-                obuf_rd_active <= '0';
-                obuf_rd_cnt <= (others => '0');
-                obuf_rd_sel <= '0';
                 out_valid_r <= '0';
-                out_data_r <= (others => '0');
+                out_data_r  <= (others => '0');
             else
-                out_valid_r <= '0';
-
-                if obuf_rd_active = '1' then
-                    out_valid_r <= '1';
-                    addr := to_integer(obuf_rd_cnt(2 downto 0) & obuf_rd_cnt(5 downto 3));
-                    if obuf_rd_sel = '0' then
-                        out_data_r <= obuf0(addr);
-                    else
-                        out_data_r <= obuf1(addr);
-                    end if;
-
-                    if obuf_rd_cnt = 63 then
-                        obuf_rd_active <= '0';
-                    end if;
-                    obuf_rd_cnt <= obuf_rd_cnt + 1;
-                end if;
-
-                if obuf_block_done = '1' then
-                    obuf_rd_sel <= not obuf_wr_sel;
-                    obuf_rd_active <= '1';
-                    obuf_rd_cnt <= (others => '0');
-                end if;
+                out_valid_r <= col_dct_out_valid;
+                out_data_r  <= col_dct_out_data;
             end if;
         end if;
     end process;

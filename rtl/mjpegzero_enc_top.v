@@ -13,7 +13,9 @@
 //   - AXI4-Lite Slave: Control/status registers
 //
 // Pipeline:
-//   Input Buffer -> 2D DCT -> Quantizer -> Zigzag -> Huffman -> Bitstream -> JFIF
+//   Input Buffer -> 2D DCT -> Quantizer -> Huffman -> Bitstream -> JFIF
+//   (the DCT emits column-major; the Huffman input ring writes each
+//   coefficient at its zigzag position, so there is no zigzag buffer)
 //
 // Improvements over v1:
 //   - FIFO-based comp_id tracking through pipeline
@@ -36,7 +38,7 @@ module mjpegzero_enc_top #(
     parameter EXIF_Y_RES    = 72,                          // Y resolution numerator
     parameter EXIF_RES_UNIT = 2,                           // 1=no unit, 2=inch, 3=cm
     parameter RGB_INPUT     = 0,                           // 1 = 24-bit RGB AXI4-Stream input; 0 = 16-bit YUYV
-    parameter HUFF_BANKS    = 8,                            // Huffman input-ring depth (blocks in flight): 2, 4, or 8 only; higher = more throughput, more LUTRAM
+    parameter HUFF_BANKS    = 4,                            // Huffman input-ring depth (blocks in flight): 2, 4, or 8 only; 4 sustains full DCT rate, 8 only helps bursty Huffman load
     parameter VID_DATA_W    = (RGB_INPUT != 0) ? 24 : 16          // video input data width (derived, do not override)
 ) (
     input  wire        clk,
@@ -154,15 +156,10 @@ module mjpegzero_enc_top #(
     wire signed [15:0] dct_out_data;
     wire        dct_out_sof;  // Start of output block
 
-    // Quantizer -> Zigzag
+    // Quantizer -> Huffman (column-major coefficient order)
     wire        quant_out_valid;
     wire signed [15:0] quant_out_data;
     wire        quant_out_sob;
-
-    // Zigzag -> Huffman
-    wire        zz_out_valid;
-    wire signed [15:0] zz_out_data;
-    wire        zz_out_sob;
 
     // Huffman -> Bitstream packer
     wire        huff_out_valid;
@@ -193,16 +190,16 @@ module mjpegzero_enc_top #(
     // ========================================================================
     // The input buffer tells us which component each block belongs to
     // (0=Y0, 1=Y1, 2=Cb, 3=Cr). We need to delay this to match the
-    // DCT + quantizer + zigzag pipeline latency.
+    // DCT + quantizer pipeline latency.
     //
     // Instead of a fragile fixed delay, use a small FIFO:
     //   Push: when ibuf_blk_sob (start of block from input buffer)
     //   Pop for quantizer: when dct_out_sof (start of block from DCT output)
-    //   Pop for huffman: when zz_out_sob (start of block from zigzag output)
+    //   Pop for huffman: when quant_out_sob (start of block from quantizer output)
     //
     // We need two separate tracking paths:
     //   1. ibuf -> (DCT latency) -> quantizer comp_id
-    //   2. ibuf -> (DCT + quant + zigzag latency) -> huffman comp_id
+    //   2. ibuf -> (DCT + quant latency) -> huffman comp_id
     //
     // Simple shift-register FIFO (max 4 blocks in flight)
 
@@ -227,7 +224,7 @@ module mjpegzero_enc_top #(
 
     wire [1:0] quant_comp_id = comp_fifo_q[comp_fifo_q_rd[1:0]];
 
-    // --- Comp ID FIFO for Huffman (through DCT + quant + zigzag) ---
+    // --- Comp ID FIFO for Huffman (through DCT + quant) ---
     reg [1:0] comp_fifo_h [0:7];
     reg [3:0] comp_fifo_h_wr, comp_fifo_h_rd;
 
@@ -240,7 +237,7 @@ module mjpegzero_enc_top #(
                 comp_fifo_h[comp_fifo_h_wr[2:0]] <= ibuf_blk_comp;
                 comp_fifo_h_wr <= comp_fifo_h_wr + 4'd1;
             end
-            if (zz_out_valid && zz_out_sob) begin
+            if (quant_out_valid && quant_out_sob) begin
                 comp_fifo_h_rd <= comp_fifo_h_rd + 4'd1;
             end
         end
@@ -450,8 +447,11 @@ module mjpegzero_enc_top #(
     end
 
     // Admit blocks until HUFF_BANKS are in flight. This MUST match the Huffman's
-    // input-ring depth so the ring (which zigzag cannot backpressure) never
-    // overflows. Deeper = the DCT/zigzag run ahead and keep the Huffman fed.
+    // input-ring depth so the ring (which the quantizer cannot backpressure)
+    // never overflows. Deeper = the DCT runs further ahead of the Huffman.
+    // The count includes the blocks still in the DCT/quantizer; with no
+    // output transpose or zigzag buffer that front end holds about one block,
+    // so 4 banks already keep the Huffman fed at the DCT's 64 cycles/block.
     // The in-flight count updates 4 cycles after a block's first sample is
     // issued, well before the next block (64 samples later) asks to start.
     assign ibuf_blk_ready = 1'b1;
@@ -466,9 +466,35 @@ module mjpegzero_enc_top #(
     wire        vid_yuyv_tready;  // driven by input_buffer
     wire        vid_yuyv_tlast;
     wire        vid_yuyv_tuser;
+    // Frame size handed to the input buffer, which takes it at the
+    // start-of-frame word it receives (see FRAME_DIM).
+    wire [15:0] ibuf_cfg_width;
+    wire [15:0] ibuf_cfg_height;
 
     generate
         if (RGB_INPUT != 0) begin : g_rgb_input
+            // The converter accepts the start-of-frame pixel at least 3 cycles
+            // before the input buffer sees it, and holds it for as long as the
+            // input buffer stalls. FRAME_DIM is defined at the external
+            // start-of-frame handshake, so capture the size there and give the
+            // input buffer that copy: a FRAME_DIM write for the next frame
+            // landing in the meantime must not resize this one. One register
+            // is enough: the next start-of-frame is a whole frame (>= 128
+            // pixels) later and the converter holds only a few.
+            reg [15:0] sof_width;
+            reg [15:0] sof_height;
+            always @(posedge clk) begin
+                if (!rst_int_n) begin
+                    sof_width  <= IMG_WIDTH[15:0];
+                    sof_height <= IMG_HEIGHT[15:0];
+                end else if (s_axis_vid_tvalid && s_axis_vid_tready && s_axis_vid_tuser) begin
+                    sof_width  <= ctrl_width;
+                    sof_height <= ctrl_height;
+                end
+            end
+            assign ibuf_cfg_width  = sof_width;
+            assign ibuf_cfg_height = sof_height;
+
             // ENABLE=0 stalls the stream (no handshake) rather than
             // accepting and dropping pixels.
             wire rgb_tready;
@@ -495,6 +521,10 @@ module mjpegzero_enc_top #(
             assign vid_yuyv_tvalid   = s_axis_vid_tvalid & ctrl_enable;
             assign vid_yuyv_tlast    = s_axis_vid_tlast;
             assign vid_yuyv_tuser    = s_axis_vid_tuser;
+            // The input buffer sees the external start-of-frame handshake
+            // itself, so it takes the live size.
+            assign ibuf_cfg_width    = ctrl_width;
+            assign ibuf_cfg_height   = ctrl_height;
         end
     endgenerate
 
@@ -568,8 +598,8 @@ module mjpegzero_enc_top #(
     ) u_input_buffer (
         .clk           (clk),
         .rst_n         (rst_int_n),
-        .cfg_width     (ctrl_width),
-        .cfg_height    (ctrl_height),
+        .cfg_width     (ibuf_cfg_width),
+        .cfg_height    (ibuf_cfg_height),
         .s_axis_tdata  (vid_yuyv_tdata),
         .s_axis_tvalid (vid_yuyv_tvalid),
         .s_axis_tready (vid_yuyv_tready),
@@ -627,18 +657,6 @@ module mjpegzero_enc_top #(
         .tables_busy    (q_tables_busy)
     );
 
-    // --- Zigzag Reorder ---
-    zigzag_reorder u_zigzag (
-        .clk       (clk),
-        .rst_n     (rst_int_n),
-        .in_valid  (quant_out_valid),
-        .in_data   (quant_out_data),
-        .in_sob    (quant_out_sob),
-        .out_valid (zz_out_valid),
-        .out_data  (zz_out_data),
-        .out_sob   (zz_out_sob)
-    );
-
     // --- Huffman Encoder ---
     huffman_encoder #(
         .HUFF_BANKS (HUFF_BANKS)
@@ -659,9 +677,9 @@ module mjpegzero_enc_top #(
         // This only feeds the Huffman predictor reset; the packer's RST-marker path
         // (in_restart) stays restart_trigger, so no spurious RST marker is emitted.
         .restart   (restart_trigger || frame_done_pulse),
-        .in_valid  (zz_out_valid),
-        .in_data   (zz_out_data),
-        .in_sob    (zz_out_sob),
+        .in_valid  (quant_out_valid),
+        .in_data   (quant_out_data),
+        .in_sob    (quant_out_sob),
         .out_valid (huff_out_valid),
         .out_bits  (huff_out_bits),
         .out_len   (huff_out_len),

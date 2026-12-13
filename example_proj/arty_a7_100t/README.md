@@ -85,13 +85,17 @@ python example_proj/common/python/demo.py \
 
 ## Resource Utilisation
 
-Latest post-route fcapz demo builds at 150 MHz (pipelined Huffman, per-frame
-control, `HUFF_BANKS=8`), both rebuilt from the same commit:
+Latest post-route fcapz demo builds at 150 MHz (even/odd DCT on the DSP
+pre-adder, no output transpose or zigzag buffer, shared Cb/Cr RAM,
+`HUFF_BANKS=4`), both rebuilt from the same source tree:
 
 | HDL | LUT | FF | BRAM tiles | DSP48E1 | WNS |
 |-----|----:|---:|-----------:|--------:|----:|
-| Verilog | 5,780 | 5,395 | 78 | 21 | +0.275 ns |
-| VHDL    | 5,805 | 5,413 | 78 | 21 | +0.196 ns |
+| Verilog | 5,466 | 5,381 | 77 | 12 | +0.226 ns |
+| VHDL    | 5,456 | 5,393 | 77 | 12 | +0.240 ns |
+
+Before the resource reduction (`HUFF_BANKS=8`) the same builds used 5,780 LUT /
+5,395 FF / 78 BRAM tiles / 21 DSP (Verilog).
 
 Both builds use vanilla fcapz `da892ca` with a minimized 16-bit, 512-sample ELA
 (`INPUT_PIPE=1`, no timestamps, no decimation) plus the EJTAG-AXI bridge used by
@@ -115,6 +119,9 @@ python scripts/hw_test_mandrill.py \
 | VHDL    | 38.45 dB | 38.45 dB | byte-exact | 235,118 bytes |
 
 HW and RTL simulation receive the same YUYV input via `python/yuyv_convert.py`.
+Both builds of the reduced core (table above) were rerun on the board, two
+encodes each without reprogramming: every JPEG is byte-identical to the one
+before the resource reduction.
 
 ---
 

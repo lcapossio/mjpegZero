@@ -10,7 +10,6 @@ filesets:
       - rtl/dct_1d.v
       - rtl/dct_2d.v
       - rtl/quantizer.v
-      - rtl/zigzag_reorder.v
       - rtl/huffman_encoder.v
       - rtl/bitstream_packer.v
       - rtl/jfif_writer.v
@@ -108,7 +107,7 @@ parameters:
 
   HUFF_BANKS:
     datatype: int
-    default: 8
+    default: 4
     description: "Huffman input-ring depth / max blocks in flight: 2, 4, or 8"
     paramtype: vlogparam
 

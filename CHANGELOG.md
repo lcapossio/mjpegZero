@@ -21,6 +21,42 @@ All notable changes to mjpegZero are documented here.
   next size mid-frame to prove it is latched at the start-of-frame pixel. It
   also checks CAPS and FRAME_DIM sanitizing.
 
+### Changed
+- **Smaller core, same output** (Verilog + VHDL). The JPEG output is
+  byte-identical for every configuration on valid input. A malformed line that
+  ends on an even pixel (tlast mid-pair) now drops that pixel's Cb, which was
+  written before. The 720p lite core goes from 2,705
+  to 2,304 LUTs, 22 to 12 DSPs and 11 to 10 BRAM tiles:
+  - The 1-D DCT uses the even/odd symmetry of the cosine basis through the
+    DSP48 pre-adder: 4 multipliers per 1-D DCT instead of 8.
+  - The 2-D DCT emits column-major. The quantizer reads its tables
+    transposed, and the Huffman input ring writes each coefficient straight to
+    its zigzag slot. That removes the DCT output transpose buffer and the
+    zigzag reorder buffer.
+  - Cb and Cr share one 16-bit line-buffer RAM.
+  - A line buffer's partial last tile is sized to its depth (a 2K remainder
+    is a RAMB18, not a RAMB36).
+- **`HUFF_BANKS` default 8 -> 4.** With the two buffers gone the front end
+  holds one block less, so 4 banks keep the same DCT-limited throughput
+  (about 81 fps at 720p). This applies everywhere the default is used: the
+  core, the FuseSoC core and the example builds.
+- `verify_stream.py --dims-early` now writes the next frame's size right after
+  the current frame's start-of-frame pixel is accepted, not halfway through the
+  frame.
+
+### Removed
+- `zigzag_reorder` (Verilog and VHDL) is no longer part of the core; no file
+  list names it.
+
+### Fixed
+- **RGB input took a late FRAME_DIM.** With `RGB_INPUT=1` the input buffer
+  took the frame size when the start-of-frame pixel left the RGB converter,
+  not when the converter accepted it. A FRAME_DIM write for the next frame
+  landing in that window, which can last any length while the input buffer
+  stalls, resized the current frame. The size is now captured at the external
+  start-of-frame handshake (Verilog + VHDL). New RGB `--dims-early` stream
+  checks run in CI.
+
 ---
 
 ## [0.3.0] — 2026-10-04

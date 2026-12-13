@@ -88,17 +88,15 @@ module input_buffer #(
     // Buffer sizes per bank (8 lines). The line stride is always MAX_WIDTH,
     // so the address math stays constant for any runtime width.
     localparam Y_BANK_SIZE  = 8 * MAX_WIDTH;      // 8 lines of full-res luma
-    localparam CB_BANK_SIZE = 8 * (MAX_WIDTH/2);   // 8 lines of half-res chroma
-    localparam CR_BANK_SIZE = 8 * (MAX_WIDTH/2);
+    localparam C_BANK_SIZE  = 8 * (MAX_WIDTH/2);   // 8 lines of half-res Cb+Cr pairs
     localparam CHROMA_WIDTH = MAX_WIDTH / 2;
 
     // Address bit widths (double-buffered)
     localparam Y_ADDR_W  = $clog2(2 * Y_BANK_SIZE);
-    localparam CB_ADDR_W = $clog2(2 * CB_BANK_SIZE);
-    localparam CR_ADDR_W = $clog2(2 * CR_BANK_SIZE);
+    localparam C_ADDR_W  = $clog2(2 * C_BANK_SIZE);
 
     // ========================================================================
-    // Line buffers using BRAM (8 lines of Y, 8 lines of Cb, 8 lines of Cr)
+    // Line buffers using BRAM (8 lines of Y, 8 lines of {Cr, Cb} pairs)
     // Double-buffered: 2 banks
     // ========================================================================
     reg y_buf_we;
@@ -107,30 +105,24 @@ module input_buffer #(
     reg [Y_ADDR_W-1:0]  y_buf_raddr;
     wire [7:0]          y_buf_rdata;   // driven by bram_sdp (2-cycle latency)
 
-    reg cb_buf_we;
-    reg [CB_ADDR_W-1:0] cb_buf_waddr;
-    reg [7:0]           cb_buf_wdata;
-    reg [CB_ADDR_W-1:0] cb_buf_raddr;
-    wire [7:0]          cb_buf_rdata;
-
-    reg cr_buf_we;
-    reg [CR_ADDR_W-1:0] cr_buf_waddr;
-    reg [7:0]           cr_buf_wdata;
-    reg [CR_ADDR_W-1:0] cr_buf_raddr;
-    wire [7:0]          cr_buf_rdata;
+    // Cb and Cr share one 16-bit RAM: a YUYV pixel pair's Cb (even pixel) and
+    // Cr (odd pixel) have the same chroma address, so the even pixel's Cb is
+    // held in the low byte of the write-data register and written together
+    // with the Cr as one {Cr, Cb} word.
+    reg                 c_buf_we;
+    reg [C_ADDR_W-1:0]  c_buf_waddr;
+    reg [15:0]          c_buf_wdata;   // {Cr, Cb}
+    reg [C_ADDR_W-1:0]  c_buf_raddr;
+    wire [15:0]         c_buf_rdata;
 
     // Behavioral simple dual-port RAMs with two-cycle read latency.
     bram_sdp #(.DEPTH(2*Y_BANK_SIZE),  .WIDTH(8)) u_y_mem  (
         .clk(clk), .we(y_buf_we),  .waddr(y_buf_waddr),  .wdata(y_buf_wdata),
         .raddr(y_buf_raddr),  .rdata(y_buf_rdata)
     );
-    bram_sdp #(.DEPTH(2*CB_BANK_SIZE), .WIDTH(8)) u_cb_mem (
-        .clk(clk), .we(cb_buf_we), .waddr(cb_buf_waddr), .wdata(cb_buf_wdata),
-        .raddr(cb_buf_raddr), .rdata(cb_buf_rdata)
-    );
-    bram_sdp #(.DEPTH(2*CR_BANK_SIZE), .WIDTH(8)) u_cr_mem (
-        .clk(clk), .we(cr_buf_we), .waddr(cr_buf_waddr), .wdata(cr_buf_wdata),
-        .raddr(cr_buf_raddr), .rdata(cr_buf_rdata)
+    bram_sdp #(.DEPTH(2*C_BANK_SIZE),  .WIDTH(16)) u_c_mem (
+        .clk(clk), .we(c_buf_we),  .waddr(c_buf_waddr),  .wdata(c_buf_wdata),
+        .raddr(c_buf_raddr),  .rdata(c_buf_rdata)
     );
 
     reg rd_valid_pipe;
@@ -220,8 +212,7 @@ module input_buffer #(
         done_w          = 16'd0;
         done_h          = 16'd0;
         y_buf_we        = 1'b0;
-        cb_buf_we       = 1'b0;
-        cr_buf_we       = 1'b0;
+        c_buf_we        = 1'b0;
         // Read-side
         rd_bank              = 1'b0;
         rd_active            = 1'b0;
@@ -247,12 +238,10 @@ module input_buffer #(
             done_w <= 16'd0;
             done_h <= 16'd0;
             y_buf_we <= 1'b0;
-            cb_buf_we <= 1'b0;
-            cr_buf_we <= 1'b0;
+            c_buf_we <= 1'b0;
         end else begin
             y_buf_we <= 1'b0;
-            cb_buf_we <= 1'b0;
-            cr_buf_we <= 1'b0;
+            c_buf_we <= 1'b0;
             wr_8lines_done <= 1'b0;
 
             if (wr_take) begin
@@ -274,23 +263,17 @@ module input_buffer #(
                 y_buf_wdata <= s_axis_tdata[7:0];
 
                 if (!px_phase) begin
-                    // Even pixel: Cb
-                    cb_buf_we <= 1'b1;
-                    /* verilator lint_off WIDTHEXPAND */
-                    cb_buf_waddr <= wr_bank * CB_BANK_SIZE[CB_ADDR_W-1:0]
-                                 + {1'b0, px_line} * CHROMA_WIDTH[CB_ADDR_W-1:0]
-                                 + px_x[X_W-1:1];
-                    /* verilator lint_on WIDTHEXPAND */
-                    cb_buf_wdata <= s_axis_tdata[15:8];
+                    // Even pixel: hold its Cb for the pair's write
+                    c_buf_wdata[7:0] <= s_axis_tdata[15:8];
                 end else begin
-                    // Odd pixel: Cr
-                    cr_buf_we <= 1'b1;
+                    // Odd pixel: write the pair as {Cr, Cb}
+                    c_buf_we <= 1'b1;
                     /* verilator lint_off WIDTHEXPAND */
-                    cr_buf_waddr <= wr_bank * CR_BANK_SIZE[CR_ADDR_W-1:0]
-                                 + {1'b0, px_line} * CHROMA_WIDTH[CR_ADDR_W-1:0]
-                                 + px_x[X_W-1:1];
+                    c_buf_waddr <= wr_bank * C_BANK_SIZE[C_ADDR_W-1:0]
+                                + {1'b0, px_line} * CHROMA_WIDTH[C_ADDR_W-1:0]
+                                + px_x[X_W-1:1];
                     /* verilator lint_on WIDTHEXPAND */
-                    cr_buf_wdata <= s_axis_tdata[15:8];
+                    c_buf_wdata[15:8] <= s_axis_tdata[15:8];
                 end
 
                 wr_phase <= ~px_phase;
@@ -435,17 +418,11 @@ module input_buffer #(
                                              + {{(Y_ADDR_W-4){1'b0}}, 4'd8}
                                              + {{(Y_ADDR_W-3){1'b0}}, rd_col};
                             end
-                            2'd2: begin // Cb
-                                cb_buf_raddr <= rd_bank * CB_BANK_SIZE[CB_ADDR_W-1:0]
-                                              + {1'b0, rd_row} * CHROMA_WIDTH[CB_ADDR_W-1:0]
-                                              + {1'b0, rd_mcu_col} * {{(CB_ADDR_W-4){1'b0}}, 4'd8}
-                                              + {{(CB_ADDR_W-3){1'b0}}, rd_col};
-                            end
-                            2'd3: begin // Cr
-                                cr_buf_raddr <= rd_bank * CR_BANK_SIZE[CR_ADDR_W-1:0]
-                                              + {1'b0, rd_row} * CHROMA_WIDTH[CR_ADDR_W-1:0]
-                                              + {1'b0, rd_mcu_col} * {{(CR_ADDR_W-4){1'b0}}, 4'd8}
-                                              + {{(CR_ADDR_W-3){1'b0}}, rd_col};
+                            default: begin // Cb (2) / Cr (3): same {Cr, Cb} word
+                                c_buf_raddr <= rd_bank * C_BANK_SIZE[C_ADDR_W-1:0]
+                                             + {1'b0, rd_row} * CHROMA_WIDTH[C_ADDR_W-1:0]
+                                             + {1'b0, rd_mcu_col} * {{(C_ADDR_W-4){1'b0}}, 4'd8}
+                                             + {{(C_ADDR_W-3){1'b0}}, rd_col};
                             end
                         endcase
 
@@ -519,9 +496,9 @@ module input_buffer #(
             if (out_comp_d2 <= 2'd1)
                 blk_data <= y_buf_rdata;
             else if (out_comp_d2 == 2'd2)
-                blk_data <= cb_buf_rdata;
+                blk_data <= c_buf_rdata[7:0];    // Cb
             else
-                blk_data <= cr_buf_rdata;
+                blk_data <= c_buf_rdata[15:8];   // Cr
         end
     end
 

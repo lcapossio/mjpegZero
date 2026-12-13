@@ -13,7 +13,7 @@
 // Usage (iverilog + vvp):
 //   iverilog -g2012 -o sim.vvp \
 //     rtl/bram_sdp.v rtl/dct_1d.v rtl/dct_2d.v \
-//     rtl/input_buffer.v rtl/quantizer.v rtl/zigzag_reorder.v \
+//     rtl/input_buffer.v rtl/quantizer.v \
 //     rtl/huffman_encoder.v rtl/bitstream_packer.v rtl/jfif_writer.v \
 //     rtl/axi4_lite_regs.v rtl/mjpegzero_enc_top.v sim/tb_iverilog.sv
 //   vvp sim.vvp
@@ -134,7 +134,7 @@ module tb_iverilog;
 `ifdef HUFF_BANKS
     localparam TB_HUFF_BANKS = `HUFF_BANKS;
 `else
-    localparam TB_HUFF_BANKS = 8;
+    localparam TB_HUFF_BANKS = 4;
 `endif
 
 // Restart interval (DRI): >0 emits a DRI segment + RST markers every N MCUs.
@@ -150,9 +150,10 @@ module tb_iverilog;
 // one {height, width} word per frame, written to FRAME_DIM (0x18) before that
 // frame's first pixel, and TB_NUM_VEC is the total pixel count of all frames.
 // FRAME_DIMS also checks CAPS and the FRAME_DIM write sanitizing.
-// DIMS_EARLY (with FRAME_DIMS): write frame k+1's size halfway through frame
-// k's input instead, so frame k must keep the size latched at its own
-// start-of-frame pixel.
+// DIMS_EARLY (with FRAME_DIMS): write frame k+1's size right after frame k's
+// start-of-frame pixel is accepted instead, so frame k must keep the size it
+// latched at that pixel (with RGB_INPUT the pixel may still be inside the
+// converter, or stalled there, when the write lands).
 `ifdef TB_MAX_WIDTH
     localparam MAX_WIDTH = `TB_MAX_WIDTH;
 `else
@@ -569,10 +570,10 @@ module tb_iverilog;
                             repeat(gap_cycles) @(negedge clk);
                         end
                     end
-                    if (TB_FRAME_DIMS && TB_DIMS_EARLY && y == fh / 2 && x == 0 &&
+                    if (TB_FRAME_DIMS && TB_DIMS_EARLY && y == 0 && x == 1 &&
                         frame_num < TB_NUM_FRAMES - 1) begin
-                        // next frame's size, mid-frame (the previous word was
-                        // accepted at the last posedge: drop valid first)
+                        // next frame's size, right after this frame's SOF
+                        // pixel (accepted at the last posedge: drop valid first)
                         @(negedge clk);
                         s_axis_vid_tvalid = 0;
                         wait(!axi_busy);

@@ -5,7 +5,7 @@
 // ============================================================================
 // Huffman Encoder (Pipelined, Multi-cycle FSM)
 // ============================================================================
-// Encodes quantized, zigzag-ordered DCT coefficients using JPEG Huffman coding.
+// Encodes quantized DCT coefficients using JPEG Huffman coding.
 //
 // Fixes and improvements over initial version:
 //   - Three separate DC predictors (Y, Cb, Cr) instead of two
@@ -14,7 +14,10 @@
 //   - Backpressure via out_ready handshake
 //   - Double-buffered input to prevent corruption
 //
-// Input:  64 coefficients per block in zigzag order, 1/clock
+// Input:  64 coefficients per block in the 2D DCT's column-major order
+//         (index c = {u, v} carries F[v][u]), 1/clock. The input ring writes
+//         each one at its zigzag position (cm_to_zz), so no separate zigzag
+//         reorder buffer is needed upstream.
 // Output: variable-length Huffman code words with lengths
 // ============================================================================
 
@@ -22,7 +25,7 @@
 module huffman_encoder #(
     parameter HUFF_BANKS = 4     // coefficient input-ring depth; MUST equal the top
                                  // in-flight cap (pipeline_depth < HUFF_BANKS) so the
-                                 // ring can never overflow (no backpressure into zigzag)
+                                 // ring can never overflow (no backpressure upstream)
 ) (
     /* verilator coverage_off */
     input  wire        clk,
@@ -452,6 +455,34 @@ module huffman_encoder #(
     /* verilator coverage_on */
 
 
+    // Input position -> zigzag position. Coefficients arrive in the DCT's
+    // column-major order: stream index c = {u, v} carries F[v][u], whose raster
+    // index is {c[2:0], c[5:3]}; this table is the JPEG zigzag position of that
+    // raster index (transpose and zigzag in one map). c = 0 (DC) -> 0 and
+    // c = 63 -> 63, so the block's first and last writes stay at 0 and 63.
+    function [5:0] cm_to_zz;
+        input [5:0] c;
+        case (c)
+            6'd0 : cm_to_zz = 6'd0 ; 6'd1 : cm_to_zz = 6'd2 ; 6'd2 : cm_to_zz = 6'd3 ; 6'd3 : cm_to_zz = 6'd9 ;
+            6'd4 : cm_to_zz = 6'd10; 6'd5 : cm_to_zz = 6'd20; 6'd6 : cm_to_zz = 6'd21; 6'd7 : cm_to_zz = 6'd35;
+            6'd8 : cm_to_zz = 6'd1 ; 6'd9 : cm_to_zz = 6'd4 ; 6'd10: cm_to_zz = 6'd8 ; 6'd11: cm_to_zz = 6'd11;
+            6'd12: cm_to_zz = 6'd19; 6'd13: cm_to_zz = 6'd22; 6'd14: cm_to_zz = 6'd34; 6'd15: cm_to_zz = 6'd36;
+            6'd16: cm_to_zz = 6'd5 ; 6'd17: cm_to_zz = 6'd7 ; 6'd18: cm_to_zz = 6'd12; 6'd19: cm_to_zz = 6'd18;
+            6'd20: cm_to_zz = 6'd23; 6'd21: cm_to_zz = 6'd33; 6'd22: cm_to_zz = 6'd37; 6'd23: cm_to_zz = 6'd48;
+            6'd24: cm_to_zz = 6'd6 ; 6'd25: cm_to_zz = 6'd13; 6'd26: cm_to_zz = 6'd17; 6'd27: cm_to_zz = 6'd24;
+            6'd28: cm_to_zz = 6'd32; 6'd29: cm_to_zz = 6'd38; 6'd30: cm_to_zz = 6'd47; 6'd31: cm_to_zz = 6'd49;
+            6'd32: cm_to_zz = 6'd14; 6'd33: cm_to_zz = 6'd16; 6'd34: cm_to_zz = 6'd25; 6'd35: cm_to_zz = 6'd31;
+            6'd36: cm_to_zz = 6'd39; 6'd37: cm_to_zz = 6'd46; 6'd38: cm_to_zz = 6'd50; 6'd39: cm_to_zz = 6'd57;
+            6'd40: cm_to_zz = 6'd15; 6'd41: cm_to_zz = 6'd26; 6'd42: cm_to_zz = 6'd30; 6'd43: cm_to_zz = 6'd40;
+            6'd44: cm_to_zz = 6'd45; 6'd45: cm_to_zz = 6'd51; 6'd46: cm_to_zz = 6'd56; 6'd47: cm_to_zz = 6'd58;
+            6'd48: cm_to_zz = 6'd27; 6'd49: cm_to_zz = 6'd29; 6'd50: cm_to_zz = 6'd41; 6'd51: cm_to_zz = 6'd44;
+            6'd52: cm_to_zz = 6'd52; 6'd53: cm_to_zz = 6'd55; 6'd54: cm_to_zz = 6'd59; 6'd55: cm_to_zz = 6'd62;
+            6'd56: cm_to_zz = 6'd28; 6'd57: cm_to_zz = 6'd42; 6'd58: cm_to_zz = 6'd43; 6'd59: cm_to_zz = 6'd53;
+            6'd60: cm_to_zz = 6'd54; 6'd61: cm_to_zz = 6'd60; 6'd62: cm_to_zz = 6'd61; 6'd63: cm_to_zz = 6'd63;
+            default: cm_to_zz = 6'd0;
+        endcase
+    endfunction
+
     // Binary index of a one-hot vector (an OR tree, no priority chain).
     function [5:0] onehot_idx;
         input [63:0] oh;
@@ -483,7 +514,7 @@ module huffman_encoder #(
     // Input buffering with level-based ready signal
     // ========================================================================
     // ---- NB-deep ring of 64-coefficient blocks (a FIFO of whole blocks) ----
-    // Deeper buffering lets the streaming front end (DCT/zigzag, ~64 cyc/block)
+    // Deeper buffering lets the streaming front end (DCT/quantizer, ~64 cyc/block)
     // run ahead of the Huffman pipeline. occ = wr_count - rd_count is a wire, so
     // the controller observes a pop the same cycle it issues it.
     localparam [3:0] NB = HUFF_BANKS[3:0];
@@ -516,7 +547,11 @@ module huffman_encoder #(
     wire [BW-1:0] rd_bank = rd_count[BW-1:0];
     wire [BW:0]   occ      = wr_count - rd_count;   // 0..NB blocks queued
 
-    wire [BW+5:0] coeff_wr_addr = {wr_bank, (in_sob ? 6'd0 : coeff_wr_idx)};
+    // The ring is stored in zigzag order: each coefficient is written at the
+    // zigzag position of its input index, so the read side walks positions
+    // 0..63 in zigzag order exactly as if the input had been zigzag-ordered.
+    wire [5:0]    coeff_wr_pos  = cm_to_zz(coeff_wr_idx);
+    wire [BW+5:0] coeff_wr_addr = {wr_bank, (in_sob ? 6'd0 : coeff_wr_pos)};
 
     // Write side: fill the current bank with 64 coefficients, then advance the
     // write pointer (push). The top-level cap keeps occ < NB whenever a new
@@ -536,10 +571,12 @@ module huffman_encoder #(
                     nz_acc        <= 63'd0;
                     nz_any        <= 1'b0;
                 end else begin
-                    nz_acc[coeff_wr_idx] <= (in_data != 16'd0);
+                    nz_acc[coeff_wr_pos] <= (in_data != 16'd0);
                     if (in_data != 16'd0)
                         nz_any <= 1'b1;
                     if (coeff_wr_idx == 6'd63) begin
+                        // Last input index 63 maps to zigzag position 63, so
+                        // positions 1..62 are all in nz_acc by now.
                         bank_comp[wr_bank] <= coeff_comp_id;
                         bank_nz[wr_bank]   <= {(in_data != 16'd0), nz_acc[62:1]};
                         bank_any[wr_bank]  <= nz_any || (in_data != 16'd0);

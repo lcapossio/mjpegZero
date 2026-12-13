@@ -65,7 +65,7 @@ A Python reference encoder is included for validation and test vector generation
 
 
 <a href="docs/architecture.svg">
-  <img src="docs/architecture.svg" alt="mjpegZero encoder block diagram: video in, rgb_to_ycbcr, input_buffer, dct_2d, quantizer, zigzag_reorder, huffman_encoder, bitstream_packer, jfif_writer, JPEG out, with AXI4-Lite registers and the frame-control FSM sequencing the pipeline" width="100%">
+  <img src="docs/architecture.svg" alt="mjpegZero encoder block diagram: video in, rgb_to_ycbcr, input_buffer, dct_2d, quantizer, huffman_encoder, bitstream_packer, jfif_writer, JPEG out, with AXI4-Lite registers and the frame-control FSM sequencing the pipeline" width="100%">
 </a>
 
 Pixels flow along the top row into the DCT and quantizer, then back along the
@@ -165,7 +165,7 @@ output and the sink.
 | `EXIF_Y_RES`    | 72      | EXIF YResolution numerator                                      |
 | `EXIF_RES_UNIT` | 2       | EXIF ResolutionUnit: 1 = no unit, 2 = inch, 3 = cm             |
 | `RGB_INPUT`     | 0       | 1 = 24-bit `{R,G,B}` AXI4-Stream input; 0 = 16-bit YUYV (default). The video port width follows it in both Verilog and VHDL |
-| `HUFF_BANKS`    | 8       | Huffman input-ring depth = blocks in flight: **2, 4, or 8 only** (asserted at elaboration); higher = more throughput, more LUTRAM |
+| `HUFF_BANKS`    | 4       | Huffman input-ring depth = blocks in flight: **2, 4, or 8 only** (asserted at elaboration). 4 already sustains the full DCT rate; 8 adds LUTRAM for no throughput gain, 2 saves LUTRAM at lower throughput |
 
 <a id="capabilities"></a>
 ## Capabilities <sub>[↑ Top](#top)</sub>
@@ -223,30 +223,50 @@ The numbers below are for the `mjpegzero_enc_top` encoder core only. They are
 example synthesis presets, not definitions of full/lite mode. They do not
 include board wrappers, debug bridges, ELAs, or demo readback buffers.
 Synthesized by `scripts/synth/amd/run_core_synth.tcl` for an XC7A100T at
-150 MHz. Both cores use the default `HUFF_BANKS=8` (8-deep Huffman input ring
-for throughput); the script overrides no banking generic, so the two languages
-build the same configuration. WNS is **post-synthesis** for every row.
+150 MHz. Both cores use the default `HUFF_BANKS=4`; the script overrides no
+banking generic, so the two languages build the same configuration.
 
 | Configuration | HDL | LUTs | FFs | BRAM tiles | DSPs | WNS |
 |---------------|-----|-----:|----:|-----------:|-----:|----:|
-| Core, `LITE_MODE=0`, 1920x1080, runtime quality | Verilog | 2,917 | 1,254 | 16 | 24 | +0.171 ns |
-| Core, `LITE_MODE=0`, 1920x1080, runtime quality | VHDL | 2,921 | 1,266 | 16 | 24 | +0.191 ns |
-| Core, `LITE_MODE=1`, 1280x720, Q95 | Verilog | 2,600 | 1,199 | 11 | 21 | +0.171 ns |
-| Core, `LITE_MODE=1`, 1280x720, Q95 | VHDL | 2,618 | 1,203 | 11 | 21 | +0.309 ns |
+| Core, `LITE_MODE=0`, 1920x1080, runtime quality | Verilog | 2,614 | 1,364 | 15.5 | 15 | −0.116 ns |
+| Core, `LITE_MODE=0`, 1920x1080, runtime quality | VHDL | 2,625 | 1,366 | 15.5 | 15 | −0.116 ns |
+| Core, `LITE_MODE=1`, 1280x720, Q95 | Verilog | 2,304 | 1,292 | 10 | 12 | −0.116 ns |
+| Core, `LITE_MODE=1`, 1280x720, Q95 | VHDL | 2,332 | 1,304 | 10 | 12 | −0.116 ns |
 
-**Verilog and VHDL are equivalent in area.** The two builds land within 18 LUTs
-(0.7%) of each other, with identical BRAM, DSP, and distributed-RAM counts and
-FFs within 1%. Per-module deltas run in both directions and come from frontend
+WNS is the **post-synthesis estimate**. The −0.116 ns path is the runtime
+frame-size `mcu_in_segment` counter reset, and it has the same slack with or
+without the resource reduction. Placement closes it: the Arty A7-100T demo builds
+of this core meet 150 MHz post-route (+0.226 ns Verilog, +0.240 ns VHDL). The
+1080p half tile is a RAMB18: the line buffers' last tile is sized to its depth.
+
+The core got smaller through four changes, all byte-identical in output on
+valid input:
+- The 1-D DCT uses the even/odd symmetry of the cosine basis through the DSP48
+  pre-adder, so 4 multipliers per 1-D DCT instead of 8.
+- The 2-D DCT emits column-major. The quantizer looks its tables up
+  transposed and the Huffman input ring writes each coefficient straight to its
+  zigzag slot, so the output transpose buffer and the zigzag reorder buffer are
+  gone. That shortens the pipeline enough that `HUFF_BANKS=4` holds the same
+  throughput as 8 did.
+- Cb and Cr share one 16-bit line-buffer RAM.
+- A partial last tile of a line buffer is sized to its depth.
+
+On the 720p lite core that saves about 400 LUTs, 10 DSPs and 1 BRAM tile
+(from 2,705 LUT / 22 DSP / 11 BRAM, same script, same source tree before the
+change).
+
+**Verilog and VHDL are equivalent in area.** The two builds land within 28 LUTs
+(1.2%) of each other, with identical BRAM and DSP counts and FFs within 1%. Per-module deltas run in both directions and come from frontend
 and retiming choices on identical RTL, not from any structural difference — for
 example Vivado packs three of the `input_buffer` delay chains into SRL16s from
 the Verilog source but leaves them as FFs from the VHDL source.
 
 **Full vs lite is the quality path only** (runtime-programmable vs
 synthesis-fixed); the rest of the pipeline is identical. At the **same
-resolution** the delta is small — full vs lite at 720p is **+309 LUT / +72 FF /
+resolution** the delta is small — full vs lite at 720p is **+300 LUT / +72 FF /
 +0 BRAM / +3 DSP** (Verilog; the runtime-quality update FSM, reciprocal LUT,
 Q-scaling multiply and exact divide-by-100). The rows above use different resolution presets, so their
-larger BRAM (16 vs 11) is the wider line buffers — **BRAM scales with image
+larger BRAM (15.5 vs 10) is the wider line buffers — **BRAM scales with image
 width, not with full/lite**.
 
 Use `python scripts/check_core_resources.py --run-synth` to regenerate the
@@ -274,11 +294,10 @@ override, but the resulting comparison is not meaningful.
 |---------------------|------------------------------|-------------------------------------|-----------------------------------------------------------|
 | RGB/YUYV Converter  | `rtl/rgb_to_ycbcr.v`         | `rtl/vhdl/rgb_to_ycbcr.vhd`         | Optional BT.601 3-stage pipeline; enabled by `RGB_INPUT=1` |
 | Input Buffer        | `rtl/input_buffer.v`         | `rtl/vhdl/input_buffer.vhd`         | YUYV de-interleave, 8-line BRAM buffer, MCU-order output  |
-| 1D DCT              | `rtl/dct_1d.v`               | `rtl/vhdl/dct_1d.vhd`               | 8-point forward DCT, matrix multiply with 13-bit cosine ROM |
-| 2D DCT              | `rtl/dct_2d.v`               | `rtl/vhdl/dct_2d.vhd`               | Row-column decomposition with transpose buffer            |
+| 1D DCT              | `rtl/dct_1d.v`               | `rtl/vhdl/dct_1d.vhd`               | 8-point forward DCT, even/odd matrix multiply (DSP pre-adder), 13-bit cosine ROM |
+| 2D DCT              | `rtl/dct_2d.v`               | `rtl/vhdl/dct_2d.vhd`               | Row-column decomposition with transpose buffer; column-major output |
 | Quantizer           | `rtl/quantizer.v`            | `rtl/vhdl/quantizer.vhd`            | Multiply-by-reciprocal, 4-stage pipeline                  |
-| Zigzag Reorder      | `rtl/zigzag_reorder.v`       | `rtl/vhdl/zigzag_reorder.vhd`       | ROM-based address remap, double-buffered                  |
-| Huffman Encoder     | `rtl/huffman_encoder.v`      | `rtl/vhdl/huffman_encoder.vhd`      | Multi-cycle FSM, full DC/AC standard tables               |
+| Huffman Encoder     | `rtl/huffman_encoder.v`      | `rtl/vhdl/huffman_encoder.vhd`      | Input ring written in zigzag order (no separate reorder buffer), nonzero-bitmap scan, full DC/AC standard tables |
 | Bitstream Packer    | `rtl/bitstream_packer.v`     | `rtl/vhdl/bitstream_packer.vhd`     | 64-bit accumulator, byte stuffing                         |
 | JFIF Writer         | `rtl/jfif_writer.v`          | `rtl/vhdl/jfif_writer.vhd`          | Header ROM, SOI/APP0/[APP1-EXIF]/DQT/EOI state machine   |
 | AXI4-Lite Regs      | `rtl/axi4_lite_regs.v`       | `rtl/vhdl/axi4_lite_regs.vhd`       | Control/status register file                              |

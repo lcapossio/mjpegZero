@@ -35,8 +35,8 @@ Optional stress knobs:
                  still encoding); the encoder is built with IMG = --width x
                  --height and MAX = the largest size (or --max-width/--max-height).
                  Also checks CAPS and the FRAME_DIM write sanitizing
-  --dims-early   with --dims: write frame k+1's size halfway through frame k's
-                 input (frame k must keep the size latched at its own SOF)
+  --dims-early   with --dims: write frame k+1's size right after frame k's SOF
+                 pixel is accepted (frame k must keep the size latched at it)
 
 Simulator (--sim):
   iverilog        sim/tb_iverilog.sv STREAM mode (default)
@@ -76,9 +76,9 @@ from yuyv_convert import rgb_array_to_yuyv_words, rtl_rgb_to_ycbcr_planes  # noq
 VHDL_FILES = ['mjpegzero_pkg.vhd', 'axi4_lite_regs.vhd', 'bram_sdp.vhd',
               'input_buffer.vhd', 'dct_1d.vhd', 'dct_2d.vhd', 'quantizer.vhd',
               'huffman_encoder.vhd', 'bitstream_packer.vhd', 'rgb_to_ycbcr.vhd',
-              'zigzag_reorder.vhd', 'jfif_writer.vhd', 'mjpegzero_enc_top.vhd']
+              'jfif_writer.vhd', 'mjpegzero_enc_top.vhd']
 RTL_FILES = ['bram_sdp.v', 'dct_1d.v', 'dct_2d.v', 'input_buffer.v', 'quantizer.v',
-             'zigzag_reorder.v', 'huffman_encoder.v', 'bitstream_packer.v',
+             'huffman_encoder.v', 'bitstream_packer.v',
              'jfif_writer.v', 'axi4_lite_regs.v', 'rgb_to_ycbcr.v',
              'mjpegzero_enc_top.v']
 
@@ -441,7 +441,7 @@ def main():
     ap.add_argument('--dims', default=None,
                     help='per-frame sizes WxH[,WxH...] (runtime FRAME_DIM)')
     ap.add_argument('--dims-early', action='store_true',
-                    help='with --dims: write the next size mid-frame')
+                    help='with --dims: write the next size right after the SOF pixel')
     ap.add_argument('--max-width', type=int, default=None)
     ap.add_argument('--max-height', type=int, default=None)
     ap.add_argument('--sim', default='iverilog',

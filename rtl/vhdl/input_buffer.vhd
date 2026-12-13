@@ -52,8 +52,8 @@ architecture rtl of input_buffer is
     -- for any runtime width.
     constant MCU_COLS     : natural := MAX_WIDTH / 16;
     constant Y_BANK_SIZE  : natural := 8 * MAX_WIDTH;
-    constant CB_BANK_SIZE : natural := 8 * (MAX_WIDTH / 2);
-    constant CR_BANK_SIZE : natural := 8 * (MAX_WIDTH / 2);
+    -- Cb and Cr share one 16-bit RAM: word = {Cr, Cb} of a pixel pair
+    constant C_BANK_SIZE  : natural := 8 * (MAX_WIDTH / 2);
     constant CHROMA_WIDTH : natural := MAX_WIDTH / 2;
     -- Counter widths follow MAX_WIDTH (fixed 11-bit x / 7-bit MCU column
     -- counters silently wrapped above 2048 pixels and hung the encoder).
@@ -61,8 +61,7 @@ architecture rtl of input_buffer is
     constant COL_W : natural := imax(clog2(MCU_COLS), 1);
 
     constant Y_ADDR_W  : natural := clog2(2 * Y_BANK_SIZE);
-    constant CB_ADDR_W : natural := clog2(2 * CB_BANK_SIZE);
-    constant CR_ADDR_W : natural := clog2(2 * CR_BANK_SIZE);
+    constant C_ADDR_W  : natural := clog2(2 * C_BANK_SIZE);
 
     component bram_sdp is
         generic (
@@ -85,17 +84,11 @@ architecture rtl of input_buffer is
     signal y_buf_raddr : std_logic_vector(Y_ADDR_W-1 downto 0) := (others => '0');
     signal y_buf_rdata : std_logic_vector(7 downto 0);
 
-    signal cb_buf_we    : std_logic := '0';
-    signal cb_buf_waddr : std_logic_vector(CB_ADDR_W-1 downto 0) := (others => '0');
-    signal cb_buf_wdata : std_logic_vector(7 downto 0) := (others => '0');
-    signal cb_buf_raddr : std_logic_vector(CB_ADDR_W-1 downto 0) := (others => '0');
-    signal cb_buf_rdata : std_logic_vector(7 downto 0);
-
-    signal cr_buf_we    : std_logic := '0';
-    signal cr_buf_waddr : std_logic_vector(CR_ADDR_W-1 downto 0) := (others => '0');
-    signal cr_buf_wdata : std_logic_vector(7 downto 0) := (others => '0');
-    signal cr_buf_raddr : std_logic_vector(CR_ADDR_W-1 downto 0) := (others => '0');
-    signal cr_buf_rdata : std_logic_vector(7 downto 0);
+    signal c_buf_we    : std_logic := '0';
+    signal c_buf_waddr : std_logic_vector(C_ADDR_W-1 downto 0) := (others => '0');
+    signal c_buf_wdata : std_logic_vector(15 downto 0) := (others => '0');  -- {Cr, Cb}
+    signal c_buf_raddr : std_logic_vector(C_ADDR_W-1 downto 0) := (others => '0');
+    signal c_buf_rdata : std_logic_vector(15 downto 0);
 
     signal rd_bank            : std_logic := '0';
     signal rd_active          : std_logic := '0';
@@ -184,18 +177,11 @@ begin
             wdata => y_buf_wdata, raddr => y_buf_raddr, rdata => y_buf_rdata
         );
 
-    u_cb_mem : bram_sdp
-        generic map (DEPTH => 2 * CB_BANK_SIZE, WIDTH => 8)
+    u_c_mem : bram_sdp
+        generic map (DEPTH => 2 * C_BANK_SIZE, WIDTH => 16)
         port map (
-            clk => clk, we => cb_buf_we, waddr => cb_buf_waddr,
-            wdata => cb_buf_wdata, raddr => cb_buf_raddr, rdata => cb_buf_rdata
-        );
-
-    u_cr_mem : bram_sdp
-        generic map (DEPTH => 2 * CR_BANK_SIZE, WIDTH => 8)
-        port map (
-            clk => clk, we => cr_buf_we, waddr => cr_buf_waddr,
-            wdata => cr_buf_wdata, raddr => cr_buf_raddr, rdata => cr_buf_rdata
+            clk => clk, we => c_buf_we, waddr => c_buf_waddr,
+            wdata => c_buf_wdata, raddr => c_buf_raddr, rdata => c_buf_rdata
         );
 
     -- Write-side ready: the write bank is not being read (double-buffer
@@ -249,11 +235,9 @@ begin
 
     process (clk)
         variable y_addr  : natural;
-        variable cb_addr : natural;
-        variable cr_addr : natural;
-        variable bank_base_y  : natural;
-        variable bank_base_cb : natural;
-        variable bank_base_cr : natural;
+        variable c_addr  : natural;
+        variable bank_base_y : natural;
+        variable bank_base_c : natural;
     begin
         if rising_edge(clk) then
             if rst_n = '0' then
@@ -271,12 +255,10 @@ begin
                 done_w <= (others => '0');
                 done_h <= (others => '0');
                 y_buf_we <= '0';
-                cb_buf_we <= '0';
-                cr_buf_we <= '0';
+                c_buf_we <= '0';
             else
                 y_buf_we <= '0';
-                cb_buf_we <= '0';
-                cr_buf_we <= '0';
+                c_buf_we <= '0';
                 wr_8lines_done <= '0';
 
                 if wr_take = '1' then
@@ -290,12 +272,10 @@ begin
 
                     if wr_bank = '1' then
                         bank_base_y := Y_BANK_SIZE;
-                        bank_base_cb := CB_BANK_SIZE;
-                        bank_base_cr := CR_BANK_SIZE;
+                        bank_base_c := C_BANK_SIZE;
                     else
                         bank_base_y := 0;
-                        bank_base_cb := 0;
-                        bank_base_cr := 0;
+                        bank_base_c := 0;
                     end if;
 
                     y_addr := bank_base_y + to_integer(px_line) * MAX_WIDTH + to_integer(px_x);
@@ -303,16 +283,15 @@ begin
                     y_buf_waddr <= std_logic_vector(to_unsigned(y_addr, Y_ADDR_W));
                     y_buf_wdata <= s_axis_tdata(7 downto 0);
 
+                    -- Even pixel: hold Cb in the low byte of the write data.
+                    -- Odd pixel: write the {Cr, Cb} pair in one word.
                     if px_phase = '0' then
-                        cb_addr := bank_base_cb + to_integer(px_line) * CHROMA_WIDTH + to_integer(px_x) / 2;
-                        cb_buf_we <= '1';
-                        cb_buf_waddr <= std_logic_vector(to_unsigned(cb_addr, CB_ADDR_W));
-                        cb_buf_wdata <= s_axis_tdata(15 downto 8);
+                        c_buf_wdata(7 downto 0) <= s_axis_tdata(15 downto 8);
                     else
-                        cr_addr := bank_base_cr + to_integer(px_line) * CHROMA_WIDTH + to_integer(px_x) / 2;
-                        cr_buf_we <= '1';
-                        cr_buf_waddr <= std_logic_vector(to_unsigned(cr_addr, CR_ADDR_W));
-                        cr_buf_wdata <= s_axis_tdata(15 downto 8);
+                        c_addr := bank_base_c + to_integer(px_line) * CHROMA_WIDTH + to_integer(px_x) / 2;
+                        c_buf_we <= '1';
+                        c_buf_waddr <= std_logic_vector(to_unsigned(c_addr, C_ADDR_W));
+                        c_buf_wdata(15 downto 8) <= s_axis_tdata(15 downto 8);
                     end if;
 
                     wr_phase <= not px_phase;
@@ -343,11 +322,9 @@ begin
 
     process (clk)
         variable y_addr  : natural;
-        variable cb_addr : natural;
-        variable cr_addr : natural;
-        variable bank_base_y  : natural;
-        variable bank_base_cb : natural;
-        variable bank_base_cr : natural;
+        variable c_addr  : natural;
+        variable bank_base_y : natural;
+        variable bank_base_c : natural;
     begin
         if rising_edge(clk) then
             if rst_n = '0' then
@@ -423,12 +400,10 @@ begin
 
                             if rd_bank = '1' then
                                 bank_base_y := Y_BANK_SIZE;
-                                bank_base_cb := CB_BANK_SIZE;
-                                bank_base_cr := CR_BANK_SIZE;
+                                bank_base_c := C_BANK_SIZE;
                             else
                                 bank_base_y := 0;
-                                bank_base_cb := 0;
-                                bank_base_cr := 0;
+                                bank_base_c := 0;
                             end if;
 
                             case to_integer(rd_comp) is
@@ -440,14 +415,11 @@ begin
                                     y_addr := bank_base_y + to_integer(rd_row) * MAX_WIDTH +
                                               to_integer(rd_mcu_col) * 16 + 8 + to_integer(rd_col);
                                     y_buf_raddr <= std_logic_vector(to_unsigned(y_addr, Y_ADDR_W));
-                                when 2 =>
-                                    cb_addr := bank_base_cb + to_integer(rd_row) * CHROMA_WIDTH +
-                                               to_integer(rd_mcu_col) * 8 + to_integer(rd_col);
-                                    cb_buf_raddr <= std_logic_vector(to_unsigned(cb_addr, CB_ADDR_W));
                                 when others =>
-                                    cr_addr := bank_base_cr + to_integer(rd_row) * CHROMA_WIDTH +
-                                               to_integer(rd_mcu_col) * 8 + to_integer(rd_col);
-                                    cr_buf_raddr <= std_logic_vector(to_unsigned(cr_addr, CR_ADDR_W));
+                                    -- Cb (2) and Cr (3) read the same {Cr, Cb} word
+                                    c_addr := bank_base_c + to_integer(rd_row) * CHROMA_WIDTH +
+                                              to_integer(rd_mcu_col) * 8 + to_integer(rd_col);
+                                    c_buf_raddr <= std_logic_vector(to_unsigned(c_addr, C_ADDR_W));
                             end case;
 
                             rd_col <= rd_col + 1;
@@ -509,9 +481,9 @@ begin
                 if out_comp_d2 <= 1 then
                     blk_data_r <= y_buf_rdata;
                 elsif out_comp_d2 = 2 then
-                    blk_data_r <= cb_buf_rdata;
+                    blk_data_r <= c_buf_rdata(7 downto 0);    -- Cb
                 else
-                    blk_data_r <= cr_buf_rdata;
+                    blk_data_r <= c_buf_rdata(15 downto 8);   -- Cr
                 end if;
             end if;
         end if;

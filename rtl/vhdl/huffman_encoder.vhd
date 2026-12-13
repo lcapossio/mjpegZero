@@ -1,6 +1,15 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Copyright (c) 2026 Leonardo Capossio - bard0 design
 
+-- ============================================================================
+-- Huffman Encoder - VHDL mirror of rtl/huffman_encoder.v
+-- ============================================================================
+-- Input: 64 quantized coefficients per block in the 2D DCT's column-major
+-- order (index c = {u, v} carries F[v][u]), 1/clock. The input ring writes
+-- each one at its zigzag position (CM_TO_ZZ), so no separate zigzag reorder
+-- buffer is needed upstream.
+-- ============================================================================
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -446,6 +455,23 @@ architecture rtl of huffman_encoder is
         return std_logic_vector(base or val);
     end function;
 
+    -- Input position -> zigzag position. Stream index c = {u, v} carries
+    -- F[v][u], whose raster index is {c(2:0), c(5:3)}; this is the JPEG zigzag
+    -- position of that raster index (transpose and zigzag in one map).
+    -- c = 0 (DC) -> 0 and c = 63 -> 63, so a block's first and last writes
+    -- stay at positions 0 and 63.
+    type pos_map_t is array (0 to 63) of natural range 0 to 63;
+    constant CM_TO_ZZ : pos_map_t := (
+         0,  2,  3,  9, 10, 20, 21, 35,
+         1,  4,  8, 11, 19, 22, 34, 36,
+         5,  7, 12, 18, 23, 33, 37, 48,
+         6, 13, 17, 24, 32, 38, 47, 49,
+        14, 16, 25, 31, 39, 46, 50, 57,
+        15, 26, 30, 40, 45, 51, 56, 58,
+        27, 29, 41, 44, 52, 55, 59, 62,
+        28, 42, 43, 53, 54, 60, 61, 63
+    );
+
     -- Binary index of a one-hot vector (an OR tree, no priority chain).
     function onehot_idx(oh : std_logic_vector(63 downto 0)) return unsigned is
         variable idx : unsigned(5 downto 0);
@@ -589,6 +615,7 @@ begin
     process (clk)
         variable wr_addr : natural;
         variable wr_bank : natural;
+        variable wr_pos  : natural range 0 to 63;
     begin
         if rising_edge(clk) then
             if rst_n = '0' then
@@ -607,15 +634,20 @@ begin
                         nz_acc <= (others => '0');
                         nz_any <= '0';
                     else
-                        wr_addr := wr_bank * 64 + to_integer(coeff_wr_idx);
+                        -- The ring is stored in zigzag order: write each
+                        -- coefficient at the zigzag position of its index.
+                        wr_pos  := CM_TO_ZZ(to_integer(coeff_wr_idx));
+                        wr_addr := wr_bank * 64 + wr_pos;
                         coeff_buf(wr_addr) <= signed(in_data);
                         if signed(in_data) /= 0 then
-                            nz_acc(to_integer(coeff_wr_idx)) <= '1';
+                            nz_acc(wr_pos) <= '1';
                             nz_any <= '1';
                         else
-                            nz_acc(to_integer(coeff_wr_idx)) <= '0';
+                            nz_acc(wr_pos) <= '0';
                         end if;
                         if coeff_wr_idx = 63 then
+                            -- Index 63 maps to position 63, so positions
+                            -- 1..62 are all in nz_acc by now.
                             bank_comp(wr_bank) <= coeff_comp_id;
                             if signed(in_data) /= 0 then
                                 bank_nz(wr_bank) <= '1' & nz_acc(62 downto 1) & '0';

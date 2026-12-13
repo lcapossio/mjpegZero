@@ -71,7 +71,6 @@ if {$language eq "verilog"} {
         $rtl_dir/dct_2d.v \
         $rtl_dir/input_buffer.v \
         $rtl_dir/quantizer.v \
-        $rtl_dir/zigzag_reorder.v \
         $rtl_dir/huffman_encoder.v \
         $rtl_dir/bitstream_packer.v \
         $rtl_dir/jfif_writer.v \
@@ -91,7 +90,6 @@ if {$language eq "verilog"} {
         $vhdl_dir/huffman_encoder.vhd \
         $vhdl_dir/bitstream_packer.vhd \
         $vhdl_dir/rgb_to_ycbcr.vhd \
-        $vhdl_dir/zigzag_reorder.vhd \
         $vhdl_dir/jfif_writer.vhd \
         $vhdl_dir/mjpegzero_enc_top.vhd \
     ]

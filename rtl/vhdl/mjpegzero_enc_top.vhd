@@ -6,6 +6,10 @@
 -- This is the translated structural encoder top. The VHDL top-level
 -- regression reuses the existing SystemVerilog testbench as the golden
 -- driver/checker.
+--
+-- Pipeline: input buffer -> 2D DCT -> quantizer -> Huffman -> packer -> JFIF.
+-- The DCT emits column-major and the Huffman input ring writes each
+-- coefficient at its zigzag position, so there is no zigzag buffer.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -26,7 +30,7 @@ entity mjpegzero_enc_top is
         EXIF_Y_RES    : natural := 72;
         EXIF_RES_UNIT : natural := 2;
         RGB_INPUT     : natural := 0;
-        HUFF_BANKS    : natural := 8
+        HUFF_BANKS    : natural := 4      -- 2, 4 or 8; 4 sustains full DCT rate
     );
     port (
         clk   : in  std_logic;
@@ -137,16 +141,6 @@ architecture rtl of mjpegzero_enc_top is
             qt_rd_addr : in std_logic_vector(5 downto 0);
             qt_rd_is_chroma : in std_logic; qt_rd_data : out std_logic_vector(7 downto 0);
             tables_busy : out std_logic
-        );
-    end component;
-
-    component zigzag_reorder is
-        port (
-            clk : in std_logic; rst_n : in std_logic;
-            in_valid : in std_logic; in_data : in std_logic_vector(15 downto 0);
-            in_sob : in std_logic;
-            out_valid : out std_logic; out_data : out std_logic_vector(15 downto 0);
-            out_sob : out std_logic
         );
     end component;
 
@@ -262,9 +256,6 @@ architecture rtl of mjpegzero_enc_top is
     signal quant_out_valid : std_logic;
     signal quant_out_data : std_logic_vector(15 downto 0);
     signal quant_out_sob : std_logic;
-    signal zz_out_valid : std_logic;
-    signal zz_out_data : std_logic_vector(15 downto 0);
-    signal zz_out_sob : std_logic;
 
     signal huff_out_valid : std_logic;
     signal huff_out_bits : std_logic_vector(31 downto 0);
@@ -334,6 +325,10 @@ architecture rtl of mjpegzero_enc_top is
     signal vid_yuyv_tready : std_logic;
     signal vid_yuyv_tlast : std_logic;
     signal vid_yuyv_tuser : std_logic;
+    -- Frame size handed to the input buffer, which takes it at the
+    -- start-of-frame word it receives (see FRAME_DIM).
+    signal ibuf_cfg_width  : std_logic_vector(15 downto 0);
+    signal ibuf_cfg_height : std_logic_vector(15 downto 0);
     signal s_axis_vid_tvalid_gated : std_logic;
     signal frame_cnt_slv : std_logic_vector(31 downto 0);
     signal quant_out_sof_unused : std_logic;
@@ -370,8 +365,10 @@ begin
     blk_done <= huff_out_eob and huff_out_valid and huff_bp_ready;
 
     -- Admit blocks until HUFF_BANKS are in flight. This MUST match the Huffman's
-    -- input-ring depth so the ring (which zigzag cannot backpressure) never
-    -- overflows. A started block always runs to completion (block-granular
+    -- input-ring depth so the ring (which the quantizer cannot backpressure)
+    -- never overflows. The count includes the blocks still in the DCT and
+    -- quantizer; with no output transpose or zigzag buffer that front end
+    -- holds about one block, so 4 banks keep the Huffman fed. A started block always runs to completion (block-granular
     -- admission via blk_start), so the DCT never sees a partial block.
     ibuf_blk_ready <= '1';
     ibuf_blk_start <= '1' when ctrl_enable = '1' and fstate = F_RUN and
@@ -439,7 +436,7 @@ begin
                     comp_fifo_h(to_integer(comp_fifo_h_wr(2 downto 0))) <= ibuf_blk_comp;
                     comp_fifo_h_wr <= comp_fifo_h_wr + 1;
                 end if;
-                if zz_out_valid = '1' and zz_out_sob = '1' then
+                if quant_out_valid = '1' and quant_out_sob = '1' then
                     comp_fifo_h_rd <= comp_fifo_h_rd + 1;
                 end if;
             end if;
@@ -585,7 +582,33 @@ begin
     end process;
 
     g_rgb_input : if RGB_INPUT /= 0 generate
+        signal sof_width  : std_logic_vector(15 downto 0) := (others => '0');
+        signal sof_height : std_logic_vector(15 downto 0) := (others => '0');
     begin
+        -- The converter accepts the start-of-frame pixel at least 3 cycles
+        -- before the input buffer sees it, and holds it for as long as the
+        -- input buffer stalls. FRAME_DIM is defined at the external
+        -- start-of-frame handshake, so capture the size there and give the
+        -- input buffer that copy: a FRAME_DIM write for the next frame
+        -- landing in the meantime must not resize this one. One register is
+        -- enough: the next start-of-frame is a whole frame (>= 128 pixels)
+        -- later and the converter holds only a few.
+        p_sof_dims : process (clk)
+        begin
+            if rising_edge(clk) then
+                if rst_int_n = '0' then
+                    sof_width  <= std_logic_vector(to_unsigned(IMG_WIDTH, 16));
+                    sof_height <= std_logic_vector(to_unsigned(IMG_HEIGHT, 16));
+                elsif s_axis_vid_tvalid_gated = '1' and vid_tready_i = '1' and
+                      s_axis_vid_tuser = '1' then
+                    sof_width  <= ctrl_width;
+                    sof_height <= ctrl_height;
+                end if;
+            end if;
+        end process;
+        ibuf_cfg_width  <= sof_width;
+        ibuf_cfg_height <= sof_height;
+
         u_rgb2yuv : rgb_to_ycbcr
             port map (
                 clk => clk, rst_n => rst_int_n,
@@ -609,6 +632,10 @@ begin
         vid_yuyv_tvalid <= s_axis_vid_tvalid_gated;
         vid_yuyv_tlast <= s_axis_vid_tlast;
         vid_yuyv_tuser <= s_axis_vid_tuser;
+        -- The input buffer sees the external start-of-frame handshake itself,
+        -- so it takes the live size.
+        ibuf_cfg_width  <= ctrl_width;
+        ibuf_cfg_height <= ctrl_height;
     end generate;
 
     u_regs : axi4_lite_regs
@@ -639,7 +666,7 @@ begin
         generic map (MAX_WIDTH => MAX_W)
         port map (
             clk => clk, rst_n => rst_int_n,
-            cfg_width => ctrl_width, cfg_height => ctrl_height,
+            cfg_width => ibuf_cfg_width, cfg_height => ibuf_cfg_height,
             s_axis_tdata => vid_yuyv_tdata, s_axis_tvalid => vid_yuyv_tvalid,
             s_axis_tready => vid_yuyv_tready, s_axis_tlast => vid_yuyv_tlast,
             s_axis_tuser => vid_yuyv_tuser, blk_valid => ibuf_blk_valid,
@@ -671,14 +698,6 @@ begin
             tables_busy => q_tables_busy
         );
 
-    u_zigzag : zigzag_reorder
-        port map (
-            clk => clk, rst_n => rst_int_n, in_valid => quant_out_valid,
-            in_data => quant_out_data, in_sob => quant_out_sob,
-            out_valid => zz_out_valid, out_data => zz_out_data,
-            out_sob => zz_out_sob
-        );
-
     -- DC predictors must reset at every start-of-scan (= each frame) as well as at
     -- RST markers (JPEG spec). Without a per-frame reset the predictor carries the
     -- previous frame's last DC into the next, washing out luma on every frame after
@@ -695,8 +714,8 @@ begin
         generic map (HUFF_BANKS => HUFF_BANKS)
         port map (
             clk => clk, rst_n => rst_int_n, comp_id => huff_comp_id,
-            restart => huff_restart, in_valid => zz_out_valid,
-            in_data => zz_out_data, in_sob => zz_out_sob,
+            restart => huff_restart, in_valid => quant_out_valid,
+            in_data => quant_out_data, in_sob => quant_out_sob,
             out_valid => huff_out_valid, out_bits => huff_out_bits,
             out_len => huff_out_len, out_sob => huff_out_sob_unused,
             out_eob => huff_out_eob, out_ready => huff_bp_ready
