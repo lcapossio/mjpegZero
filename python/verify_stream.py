@@ -27,9 +27,16 @@ Optional stress knobs:
                  must stall, not drop pixels)
   --restart N    restart interval in MCUs (use enough MCUs to wrap RST7->RST0)
   --gaps         random input valid gaps
-  --huff-banks N HUFF_BANKS=2/4/8
+  --huff-banks N HUFF_BANKS=2/4/8 (default 4, the core default)
   --rgb          RGB_INPUT=1 (24-bit RGB stream through rgb_to_ycbcr)
   --exif         EXIF_ENABLE=1 (every frame must carry the APP1/Exif segment)
+  --dims WxH,... runtime frame size: frame k is dims[k % len] (written to
+                 FRAME_DIM before its first pixel, while the previous frame is
+                 still encoding); the encoder is built with IMG = --width x
+                 --height and MAX = the largest size (or --max-width/--max-height).
+                 Also checks CAPS and the FRAME_DIM write sanitizing
+  --dims-early   with --dims: write frame k+1's size right after frame k's SOF
+                 pixel is accepted (frame k must keep the size latched at it)
 
 Simulator (--sim):
   iverilog        sim/tb_iverilog.sv STREAM mode (default)
@@ -44,6 +51,7 @@ Examples:
   python python/verify_stream.py --lite --toggle-enable --huff-banks 2
   python python/verify_stream.py --width 4096 --height 8 --frames 1
   python python/verify_stream.py --sim cocotb-vhdl --xcheck --restart 3 --gaps
+  python python/verify_stream.py --dims 128x24,64x8,256x16 --frames 4
 """
 
 import argparse
@@ -68,9 +76,9 @@ from yuyv_convert import rgb_array_to_yuyv_words, rtl_rgb_to_ycbcr_planes  # noq
 VHDL_FILES = ['mjpegzero_pkg.vhd', 'axi4_lite_regs.vhd', 'bram_sdp.vhd',
               'input_buffer.vhd', 'dct_1d.vhd', 'dct_2d.vhd', 'quantizer.vhd',
               'huffman_encoder.vhd', 'bitstream_packer.vhd', 'rgb_to_ycbcr.vhd',
-              'zigzag_reorder.vhd', 'jfif_writer.vhd', 'mjpegzero_enc_top.vhd']
+              'jfif_writer.vhd', 'mjpegzero_enc_top.vhd']
 RTL_FILES = ['bram_sdp.v', 'dct_1d.v', 'dct_2d.v', 'input_buffer.v', 'quantizer.v',
-             'zigzag_reorder.v', 'huffman_encoder.v', 'bitstream_packer.v',
+             'huffman_encoder.v', 'bitstream_packer.v',
              'jfif_writer.v', 'axi4_lite_regs.v', 'rgb_to_ycbcr.v',
              'mjpegzero_enc_top.v']
 
@@ -115,14 +123,15 @@ def words_to_planes(words, width, height):
     return Y, Cb, Cr
 
 
-def make_frames(img, width, height, n):
-    """n different width x height crops (tiled if the source is too small)."""
+def make_frames(img, dims):
+    """One different crop per (width, height) in dims (tiled if the source is
+    too small)."""
     h_img, w_img = img.shape[:2]
-    reps_x = -(-width // w_img) + 1
-    reps_y = -(-height // h_img) + 1
-    big = np.tile(img, (reps_y, reps_x, 1))
     frames = []
-    for k in range(n):
+    for k, (width, height) in enumerate(dims):
+        reps_x = -(-width // w_img) + 1
+        reps_y = -(-height // h_img) + 1
+        big = np.tile(img, (reps_y, reps_x, 1))
         oy = (k * 37 * 8) % (big.shape[0] - height + 1)
         ox = (k * 53 * 16) % (big.shape[1] - width + 1)
         oy -= oy % 8
@@ -330,6 +339,14 @@ def run_iverilog(args, build, rtl_dir):
         defines['RGB_INPUT'] = 1
     if args.exif:
         defines['EXIF_ENABLE'] = 1
+    if args.dims:
+        defines['FRAME_DIMS'] = 1
+        defines['DIMS_HEX'] = '"test_vectors/dims.hex"'
+        defines['TB_NUM_VEC'] = sum(w * h for w, h in args.frame_dims)
+        defines['TB_MAX_WIDTH'] = args.max_width
+        defines['TB_MAX_HEIGHT'] = args.max_height
+        if args.dims_early:
+            defines['DIMS_EARLY'] = 1
 
     vvp_out = os.path.join(build, 'sim.vvp')
     cmd = ([iverilog, '-g2012', '-o', vvp_out]
@@ -369,6 +386,9 @@ def run_cocotb(args, build, lang):
         'STREAM_FRAMES': args.frames, 'STREAM_QUALITY': args.quality,
         'STREAM_RESTART': args.restart, 'STREAM_GAPS': int(args.gaps),
         'STREAM_TOGGLE_EN': int(args.toggle_enable),
+        'STREAM_DIMS': ','.join(f'{w}x{h}' for w, h in args.frame_dims) if args.dims else '',
+        'STREAM_MAX_W': args.max_width, 'STREAM_MAX_H': args.max_height,
+        'STREAM_DIMS_EARLY': int(args.dims_early),
     }
     if args.quality2 is not None:
         env['STREAM_QUALITY2'] = args.quality2
@@ -379,6 +399,9 @@ def run_cocotb(args, build, lang):
         'RGB_INPUT': int(args.rgb), 'HUFF_BANKS': args.huff_banks,
         'EXIF_ENABLE': int(args.exif),
     }
+    if args.dims:
+        params['MAX_WIDTH'] = args.max_width
+        params['MAX_HEIGHT'] = args.max_height
     if lang == 'vhdl':
         augment_path_for_ghdl()
         runner = get_runner('ghdl')
@@ -412,9 +435,15 @@ def main():
     ap.add_argument('--restart', type=int, default=0)
     ap.add_argument('--gaps', action='store_true')
     ap.add_argument('--toggle-enable', action='store_true')
-    ap.add_argument('--huff-banks', type=int, default=8)
+    ap.add_argument('--huff-banks', type=int, default=4)
     ap.add_argument('--rgb', action='store_true')
     ap.add_argument('--exif', action='store_true')
+    ap.add_argument('--dims', default=None,
+                    help='per-frame sizes WxH[,WxH...] (runtime FRAME_DIM)')
+    ap.add_argument('--dims-early', action='store_true',
+                    help='with --dims: write the next size right after the SOF pixel')
+    ap.add_argument('--max-width', type=int, default=None)
+    ap.add_argument('--max-height', type=int, default=None)
     ap.add_argument('--sim', default='iverilog',
                     choices=['iverilog', 'cocotb-verilog', 'cocotb-vhdl'])
     ap.add_argument('--xcheck', action='store_true',
@@ -424,9 +453,25 @@ def main():
                          '(e.g. an older checkout, to show a bug)')
     args = ap.parse_args()
 
-    if args.width % 16 or args.height % 8:
-        sys.exit('ERROR: width must be a multiple of 16, height a multiple of 8')
-    if (args.quality2 is not None or args.toggle_enable) and args.height < 16:
+    sizes = [(args.width, args.height)]
+    if args.dims:
+        try:
+            sizes = [tuple(int(v) for v in d.lower().split('x')) for d in args.dims.split(',')]
+        except ValueError:
+            sys.exit('ERROR: --dims takes WxH[,WxH...]')
+    args.frame_dims = [sizes[k % len(sizes)] for k in range(args.frames)]
+    if args.dims_early and not args.dims:
+        sys.exit('ERROR: --dims-early needs --dims')
+    if args.max_width is None:
+        args.max_width = max([args.width] + [w for w, _ in sizes])
+    if args.max_height is None:
+        args.max_height = max([args.height] + [h for _, h in sizes])
+    for w, h in [(args.width, args.height), (args.max_width, args.max_height)] + sizes:
+        if w % 16 or h % 8 or w < 16 or h < 8:
+            sys.exit('ERROR: width must be a multiple of 16, height a multiple of 8')
+        if w > args.max_width or h > args.max_height:
+            sys.exit('ERROR: a frame size exceeds --max-width/--max-height')
+    if (args.quality2 is not None or args.toggle_enable) and args.frame_dims[0][1] < 16:
         sys.exit('ERROR: --quality2/--toggle-enable need --height >= 16 so the '
                  'mid-frame write lands after frame 0 has latched its settings')
 
@@ -435,8 +480,11 @@ def main():
            + (f"_q2-{args.quality2}" if args.quality2 is not None else '')
            + (f"_rst{args.restart}" if args.restart else '')
            + ('_gaps' if args.gaps else '') + ('_en' if args.toggle_enable else '')
-           + (f"_hb{args.huff_banks}" if args.huff_banks != 8 else '')
-           + ('_rgb' if args.rgb else '') + ('_exif' if args.exif else ''))
+           + (f"_hb{args.huff_banks}" if args.huff_banks != 4 else '')
+           + ('_rgb' if args.rgb else '') + ('_exif' if args.exif else '')
+           + (('_d' + '-'.join(f'{w}x{h}' for w, h in sizes)
+               + f'_max{args.max_width}x{args.max_height}'
+               + ('_early' if args.dims_early else '')) if args.dims else ''))
     build = os.path.join(BUILD_ROOT, tag)
     os.makedirs(os.path.join(build, 'test_vectors'), exist_ok=True)
 
@@ -444,7 +492,7 @@ def main():
     print(f'Stream test [{tag}]')
     print('=' * 70)
 
-    frames = make_frames(source_image(), args.width, args.height, args.frames)
+    frames = make_frames(source_image(), args.frame_dims)
     words, planes = [], []
     for f in frames:
         if args.rgb:
@@ -455,10 +503,12 @@ def main():
         else:
             w, _, _ = rgb_array_to_yuyv_words(f)
             words.extend(w)
-            planes.append(words_to_planes(w, args.width, args.height))
+            planes.append(words_to_planes(w, f.shape[1], f.shape[0]))
     fmt = '{:06X}' if args.rgb else '{:04X}'
     with open(os.path.join(build, 'test_vectors', 'stream.hex'), 'w') as fh:
         fh.write('\n'.join(fmt.format(w) for w in words) + '\n')
+    with open(os.path.join(build, 'test_vectors', 'dims.hex'), 'w') as fh:
+        fh.write('\n'.join(f'{h:04X}{w:04X}' for w, h in args.frame_dims) + '\n')
 
     def clamp(q):
         return min(max(q, 1), 100)
@@ -488,7 +538,7 @@ def main():
     from PIL import Image
     import io
     all_ok = True
-    for k, (pl, q) in enumerate(zip(planes, exp_q)):
+    for k, (pl, q, (fw, fh)) in enumerate(zip(planes, exp_q, args.frame_dims)):
         path = os.path.join(build, f'sim_output_f{k}.jpg')
         if not os.path.exists(path):
             print(f'  frame {k}: FAIL - no output file')
@@ -504,7 +554,7 @@ def main():
             print(f'  frame {k}: FAIL - decode error: {e}')
             all_ok = False
             continue
-        if (got['w'], got['h']) != (args.width, args.height):
+        if (got['w'], got['h']) != (fw, fh):
             errs.append(f"SOF {got['w']}x{got['h']}")
         if got['dri'] != args.restart:
             errs.append(f"DRI {got['dri']} != {args.restart}")
@@ -515,7 +565,7 @@ def main():
         if got['dht'] != exp['dht']:
             errs.append('DHT differs from reference')
         if args.restart:
-            n_mcus = (args.width // 16) * (args.height // 8)
+            n_mcus = (fw // 16) * (fh // 8)
             want = (n_mcus - 1) // args.restart
             if got['rst_count'] != want:
                 errs.append(f"{got['rst_count']} RST markers, expected {want}")
@@ -527,13 +577,13 @@ def main():
         try:
             im = Image.open(io.BytesIO(rtl))
             im.load()
-            if im.size != (args.width, args.height):
+            if im.size != (fw, fh):
                 errs.append(f'libjpeg size {im.size}')
         except Exception as e:
             errs.append(f'libjpeg decode error: {e}')
         status = 'PASS' if not errs else 'FAIL'
         extra = f", {got['rst_count']} RST" if args.restart else ''
-        print(f'  frame {k}: {status}  Q={q}  {len(rtl)} bytes  max|dcoef|={maxd}{extra}'
+        print(f'  frame {k}: {status}  {fw}x{fh}  Q={q}  {len(rtl)} bytes  max|dcoef|={maxd}{extra}'
               + ('' if not errs else '  <- ' + '; '.join(errs)))
         all_ok &= not errs
 
@@ -542,8 +592,9 @@ def main():
         # simulator's frames must match byte for byte.
         xbuild = build + '_xcheck_iverilog'
         os.makedirs(os.path.join(xbuild, 'test_vectors'), exist_ok=True)
-        shutil.copy2(os.path.join(build, 'test_vectors', 'stream.hex'),
-                     os.path.join(xbuild, 'test_vectors', 'stream.hex'))
+        for f in ('stream.hex', 'dims.hex'):
+            shutil.copy2(os.path.join(build, 'test_vectors', f),
+                         os.path.join(xbuild, 'test_vectors', f))
         clear_outputs(xbuild)
         print('  cross-check: iverilog testbench ...')
         if not run_iverilog(args, xbuild, RTL_DIR):

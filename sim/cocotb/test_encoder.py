@@ -56,7 +56,7 @@ async def monitor_huffman_window(dut, stats):
 
     This catches the VHDL bug where LITE_MODE still implied a 1/2-bank Huffman
     buffer and the top capped admission at two blocks. The Verilog contract is
-    HUFF_BANKS=8 by default, so a 4-MCU smoke frame should observe at least
+    HUFF_BANKS=4 by default, so a 4-MCU smoke frame should observe at least
     three blocks in flight while the serial Huffman FSM drains.
     """
     depth_sig = _optional_signal(dut, "pipeline_depth")

@@ -36,7 +36,6 @@ set rtl_files [list \
     $repo_root/rtl/dct_2d.v \
     $repo_root/rtl/input_buffer.v \
     $repo_root/rtl/quantizer.v \
-    $repo_root/rtl/zigzag_reorder.v \
     $repo_root/rtl/huffman_encoder.v \
     $repo_root/rtl/bitstream_packer.v \
     $repo_root/rtl/jfif_writer.v \

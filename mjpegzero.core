@@ -10,7 +10,6 @@ filesets:
       - rtl/dct_1d.v
       - rtl/dct_2d.v
       - rtl/quantizer.v
-      - rtl/zigzag_reorder.v
       - rtl/huffman_encoder.v
       - rtl/bitstream_packer.v
       - rtl/jfif_writer.v
@@ -55,13 +54,25 @@ parameters:
   IMG_WIDTH:
     datatype: int
     default: 1280
-    description: "Image width in pixels (must be a multiple of 16)"
+    description: "Default frame width in pixels, the FRAME_DIM reset value (multiple of 16)"
     paramtype: vlogparam
 
   IMG_HEIGHT:
     datatype: int
     default: 720
-    description: "Image height in pixels (must be a multiple of 8)"
+    description: "Default frame height in pixels, the FRAME_DIM reset value (multiple of 8)"
+    paramtype: vlogparam
+
+  MAX_WIDTH:
+    datatype: int
+    default: 0
+    description: "Largest runtime frame width (multiple of 16); 0 = IMG_WIDTH"
+    paramtype: vlogparam
+
+  MAX_HEIGHT:
+    datatype: int
+    default: 0
+    description: "Largest runtime frame height (multiple of 8); 0 = IMG_HEIGHT"
     paramtype: vlogparam
 
   EXIF_ENABLE:
@@ -96,7 +107,7 @@ parameters:
 
   HUFF_BANKS:
     datatype: int
-    default: 8
+    default: 4
     description: "Huffman input-ring depth / max blocks in flight: 2, 4, or 8"
     paramtype: vlogparam
 
@@ -128,6 +139,8 @@ targets:
       - LITE_QUALITY
       - IMG_WIDTH
       - IMG_HEIGHT
+      - MAX_WIDTH
+      - MAX_HEIGHT
       - EXIF_ENABLE
       - EXIF_X_RES
       - EXIF_Y_RES
@@ -182,6 +195,8 @@ targets:
       - LITE_QUALITY
       - IMG_WIDTH
       - IMG_HEIGHT
+      - MAX_WIDTH
+      - MAX_HEIGHT
       - EXIF_ENABLE
       - RGB_INPUT
       - HUFF_BANKS
@@ -203,6 +218,8 @@ targets:
       - LITE_QUALITY
       - IMG_WIDTH
       - IMG_HEIGHT
+      - MAX_WIDTH
+      - MAX_HEIGHT
       - EXIF_ENABLE
       - EXIF_X_RES
       - EXIF_Y_RES
@@ -224,6 +241,8 @@ targets:
       - LITE_QUALITY
       - IMG_WIDTH
       - IMG_HEIGHT
+      - MAX_WIDTH
+      - MAX_HEIGHT
       - EXIF_ENABLE
       - EXIF_X_RES
       - EXIF_Y_RES

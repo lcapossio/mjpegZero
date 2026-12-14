@@ -11,10 +11,11 @@
 //   3. Apply 1D DCT to each column (now rows after transpose)
 //
 // Input:  8x8 block, 12-bit signed samples, streamed row by row
-// Output: 8x8 block, 16-bit signed DCT coefficients, streamed row by row
+// Output: 8x8 block, 16-bit signed DCT coefficients, streamed in
+//         COLUMN-MAJOR order (output c carries F[v][u], c = {u, v}); see the
+//         output register below
 //
 // Uses two 1D DCT instances with a transpose buffer between them.
-// Total latency: ~24 clocks from first input to first output
 // Throughput: one 8x8 block every 64 input clocks
 // ============================================================================
 
@@ -27,7 +28,7 @@ module dct_2d (
     input  wire signed [11:0] in_data,
     input  wire        in_sof,     // Start of 8x8 block (first sample)
 
-    // Output: one coefficient per clock, row-major order
+    // Output: one coefficient per clock, column-major order
     output reg         out_valid,
     output reg  signed [15:0] out_data,
     output wire        out_sof     // Start of output block
@@ -210,79 +211,23 @@ module dct_2d (
     );
 
     // ========================================================================
-    // Output transpose buffer (double-buffered)
+    // Output register (column-major, no output transpose)
     // ========================================================================
-    // The column DCT outputs coefficients in column-major order:
+    // The column DCT emits each block in column-major order: output index
+    // c = {u, v} (u = horizontal frequency in c[5:3], v = vertical in c[2:0])
+    // carries F[v][u]:
     //   F[0][0], F[1][0], ..., F[7][0], F[0][1], F[1][1], ..., F[7][1], ...
-    // The quantizer/zigzag expect row-major (raster) order:
-    //   F[0][0], F[0][1], ..., F[0][7], F[1][0], F[1][1], ..., F[1][7], ...
-    //
-    // Write linearly (column-major): buf[cnt] where cnt[2:0]=u, cnt[5:3]=v
-    // Read transposed (row-major):   buf[{cnt[2:0], cnt[5:3]}] swaps u/v
-    reg signed [15:0] obuf0 [0:63];
-    reg signed [15:0] obuf1 [0:63];
-    reg        obuf_wr_sel;
-    reg [5:0]  obuf_wr_cnt;
-    reg        obuf_block_done;
-
+    // It is passed on in that order. The raster (row-major) index of output c
+    // is {c[2:0], c[5:3]}: the quantizer looks its Q-table up at that index,
+    // and the Huffman input ring writes each coefficient straight to its
+    // zigzag position, so no transpose or zigzag buffer is needed.
     always @(posedge clk) begin
         if (!rst_n) begin
-            obuf_wr_sel    <= 1'b0;
-            obuf_wr_cnt    <= 6'd0;
-            obuf_block_done <= 1'b0;
-        end else begin
-            obuf_block_done <= 1'b0;
-            if (col_dct_out_valid) begin
-                if (!obuf_wr_sel)
-                    obuf0[obuf_wr_cnt] <= col_dct_out_data;
-                else
-                    obuf1[obuf_wr_cnt] <= col_dct_out_data;
-
-                if (obuf_wr_cnt == 6'd63) begin
-                    obuf_wr_cnt     <= 6'd0;
-                    obuf_wr_sel     <= ~obuf_wr_sel;
-                    obuf_block_done <= 1'b1;
-                end else begin
-                    obuf_wr_cnt <= obuf_wr_cnt + 6'd1;
-                end
-            end
-        end
-    end
-
-    // Read side: transpose by swapping 3-bit row/col fields of address
-    reg        obuf_rd_active;
-    reg [5:0]  obuf_rd_cnt;
-    reg        obuf_rd_sel;
-
-    always @(posedge clk) begin
-        if (!rst_n) begin
-            obuf_rd_active <= 1'b0;
-            obuf_rd_cnt    <= 6'd0;
-            obuf_rd_sel    <= 1'b0;
-            out_valid      <= 1'b0;
-            out_data       <= 16'sd0;
-        end else begin
             out_valid <= 1'b0;
-
-            if (obuf_rd_active) begin
-                out_valid <= 1'b1;
-                // Read with transposed address: swap {v, u} to {u, v}
-                if (!obuf_rd_sel)
-                    out_data <= obuf0[{obuf_rd_cnt[2:0], obuf_rd_cnt[5:3]}];
-                else
-                    out_data <= obuf1[{obuf_rd_cnt[2:0], obuf_rd_cnt[5:3]}];
-
-                if (obuf_rd_cnt == 6'd63)
-                    obuf_rd_active <= 1'b0;
-                obuf_rd_cnt <= obuf_rd_cnt + 6'd1;
-            end
-
-            // Start reading when a block write completes
-            if (obuf_block_done) begin
-                obuf_rd_sel    <= ~obuf_wr_sel; // Read from just-completed buffer
-                obuf_rd_active <= 1'b1;
-                obuf_rd_cnt    <= 6'd0;
-            end
+            out_data  <= 16'sd0;
+        end else begin
+            out_valid <= col_dct_out_valid;
+            out_data  <= col_dct_out_data;
         end
     end
 

@@ -384,12 +384,11 @@ module tb_mjpegzero_enc;
                             dut.u_input_buffer.rd_active,
                             dut.u_input_buffer.rd_mcu_col,
                             dut.u_input_buffer.rd_comp);
-                        $display("  dct_out_valid=%b dct_out_sof=%b quant_out_valid=%b zz_out_valid=%b zz_out_sob=%b",
+                        $display("  dct_out_valid=%b dct_out_sof=%b quant_out_valid=%b quant_out_sob=%b",
                             dut.dct_out_valid,
                             dut.dct_out_sof,
                             dut.quant_out_valid,
-                            dut.zz_out_valid,
-                            dut.zz_out_sob);
+                            dut.quant_out_sob);
                         $display("  huff_ctl=%0d huff_wr_idx=%0d huff_s2_pos=%0d",
                             dut.u_huffman.ctl,
                             dut.u_huffman.coeff_wr_idx,
@@ -486,12 +485,11 @@ module tb_mjpegzero_enc;
     // ========================================================================
 `ifndef POSTSIM
 `ifndef VHDL_DUT
-    integer dct_dump_cnt, quant_dump_cnt, zz_dump_cnt, huff_dump_cnt;
+    integer dct_dump_cnt, quant_dump_cnt, huff_dump_cnt;
     integer row_dct_cnt, tbuf_rd_cnt, dct_in_cnt;
     initial begin
         dct_dump_cnt = 0;
         quant_dump_cnt = 0;
-        zz_dump_cnt = 0;
         huff_dump_cnt = 0;
         row_dct_cnt = 0;
         tbuf_rd_cnt = 0;
@@ -502,7 +500,7 @@ module tb_mjpegzero_enc;
         // Trace first block's DCT output
         if (dut.dct_out_valid && dct_dump_cnt < 64) begin
             if (dct_dump_cnt == 0)
-                $display("[TRACE] === First block DCT output (raster order) ===");
+                $display("[TRACE] === First block DCT output (column-major) ===");
             $display("[TRACE] DCT[%0d] = %0d (hex=%04h) sof=%b",
                 dct_dump_cnt, $signed(dut.dct_out_data), dut.dct_out_data, dut.dct_out_sof);
             dct_dump_cnt = dct_dump_cnt + 1;
@@ -520,15 +518,6 @@ module tb_mjpegzero_enc;
             $display("[TRACE] QUANT[%0d] = %0d (hex=%04h) sob=%b",
                 quant_dump_cnt, $signed(dut.quant_out_data), dut.quant_out_data, dut.quant_out_sob);
             quant_dump_cnt = quant_dump_cnt + 1;
-        end
-
-        // Trace first block's zigzag output
-        if (dut.zz_out_valid && zz_dump_cnt < 64) begin
-            if (zz_dump_cnt == 0)
-                $display("[TRACE] === First block zigzag output ===");
-            $display("[TRACE] ZZ[%0d] = %0d sob=%b",
-                zz_dump_cnt, $signed(dut.zz_out_data), dut.zz_out_sob);
-            zz_dump_cnt = zz_dump_cnt + 1;
         end
 
         // Trace row DCT output (first block = 64 values)
@@ -644,8 +633,8 @@ module tb_mjpegzero_enc;
 `ifndef POSTSIM
 `ifndef VHDL_DUT
     always @(posedge clk) begin
-        if (dut.zz_out_valid && dut.zz_out_sob) begin
-            $display("[COMP] ZZ sob: huff_comp_id=%0d fifo_rd=%0d fifo_wr=%0d",
+        if (dut.quant_out_valid && dut.quant_out_sob) begin
+            $display("[COMP] quant sob: huff_comp_id=%0d fifo_rd=%0d fifo_wr=%0d",
                 dut.huff_comp_id, dut.comp_fifo_h_rd, dut.comp_fifo_h_wr);
         end
     end

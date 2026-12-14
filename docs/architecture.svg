@@ -1,30 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1921" height="656" viewBox="0 0 1921 656" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" role="img">
+<svg id="hd-0012e0d052" xmlns="http://www.w3.org/2000/svg" width="1921" height="656" viewBox="0 0 1921 656" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" role="img">
   <title>mjpegZero encoder (mjpegzero_enc_top)</title>
   <style>
-    svg { background:#f8fafc }
+    #hd-0012e0d052 { background:#f8fafc }
     @media (prefers-color-scheme: dark) {
-      svg { background:#000000 }
-      .hd-dk0 { fill: #e2e8f0 }
-      .hd-dk1 { fill: #9ca3af }
-      .hd-dk2 { fill: #d9f99d }
-      .hd-dk3 { fill: #93c5fd }
-      .hd-dk4 { fill: #5eead4 }
-      .hd-dk5 { fill: #d8b4fe }
-      .hd-dk6 { fill: #fbbf24 }
-      .hd-dk7 { fill: #000000; stroke: #e2e8f0 }
-      .hd-dk8 { fill: #000000 }
-      .hd-dk9 { fill: #374151; stroke: #9ca3af }
-      .hd-dk10 { fill: #172554; stroke: #60A5FA }
-      .hd-dk11 { fill: #ffffff }
-      .hd-dk12 { fill: #052E16; stroke: #4ADE80 }
-      .hd-dk13 { fill: #451A03; stroke: #FBBF24 }
-      .hd-dk14 { stroke: #d9f99d }
-      .hd-dk15 { stroke: #9ca3af }
-      .hd-dk16 { stroke: #93c5fd }
-      .hd-dk17 { stroke: #fbbf24 }
-      .hd-dk18 { fill: #0f172a; stroke: #475569 }
-      .hd-dk19 { fill: #000000; stroke: #9ca3af }
+      #hd-0012e0d052 { background:#000000 }
+      #hd-0012e0d052 .hd-dk0 { fill: #e2e8f0 }
+      #hd-0012e0d052 .hd-dk1 { fill: #9ca3af }
+      #hd-0012e0d052 .hd-dk2 { fill: #d9f99d }
+      #hd-0012e0d052 .hd-dk3 { fill: #93c5fd }
+      #hd-0012e0d052 .hd-dk4 { fill: #5eead4 }
+      #hd-0012e0d052 .hd-dk5 { fill: #d8b4fe }
+      #hd-0012e0d052 .hd-dk6 { fill: #fbbf24 }
+      #hd-0012e0d052 .hd-dk7 { fill: #000000; stroke: #e2e8f0 }
+      #hd-0012e0d052 .hd-dk8 { fill: #000000 }
+      #hd-0012e0d052 .hd-dk9 { fill: #374151; stroke: #9ca3af }
+      #hd-0012e0d052 .hd-dk10 { fill: #172554; stroke: #60A5FA }
+      #hd-0012e0d052 .hd-dk11 { fill: #ffffff }
+      #hd-0012e0d052 .hd-dk12 { fill: #052E16; stroke: #4ADE80 }
+      #hd-0012e0d052 .hd-dk13 { fill: #451A03; stroke: #FBBF24 }
+      #hd-0012e0d052 .hd-dk14 { stroke: #d9f99d }
+      #hd-0012e0d052 .hd-dk15 { stroke: #9ca3af }
+      #hd-0012e0d052 .hd-dk16 { stroke: #93c5fd }
+      #hd-0012e0d052 .hd-dk17 { stroke: #fbbf24 }
+      #hd-0012e0d052 .hd-dk18 { fill: #0f172a; stroke: #475569 }
+      #hd-0012e0d052 .hd-dk19 { fill: #000000; stroke: #9ca3af }
     }
   </style>
   <defs>
@@ -55,7 +55,7 @@
   <rect id="dct" x="1030" y="94" width="220" height="96" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.4" rx="8" data-role="block" class="hd-dk10"/>
   <text data-role="block-label" data-owner="dct" x="1140" y="132" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">dct_2d</text>
   <text data-role="block-label" data-owner="dct" x="1140" y="147" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">row/column 1-D DCT</text>
-  <text data-role="block-label" data-owner="dct" x="1140" y="162" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">+ transpose buffer</text>
+  <text data-role="block-label" data-owner="dct" x="1140" y="162" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">column-major output</text>
   <rect id="quant" x="1360" y="94" width="220" height="96" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.4" rx="8" data-role="block" class="hd-dk10"/>
   <text data-role="block-label" data-owner="quant" x="1470" y="132" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">quantizer</text>
   <text data-role="block-label" data-owner="quant" x="1470" y="147" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">reciprocal multiply</text>
@@ -81,27 +81,22 @@
   <text data-role="block-label" data-owner="jfif" x="480" y="524" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">jfif_writer</text>
   <text data-role="block-label" data-owner="jfif" x="480" y="539" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">SOI APP0 DQT SOF0</text>
   <text data-role="block-label" data-owner="jfif" x="480" y="554" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">DHT SOS ... EOI</text>
-  <rect id="packer" x="700" y="486" width="220" height="96" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4" rx="8" data-role="block" class="hd-dk13"/>
-  <text data-role="block-label" data-owner="packer" x="810" y="524" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">bitstream_packer</text>
-  <text data-role="block-label" data-owner="packer" x="810" y="539" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">bits to bytes</text>
-  <text data-role="block-label" data-owner="packer" x="810" y="554" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">FF to FF 00 stuffing</text>
-  <rect id="huff" x="1030" y="486" width="220" height="96" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4" rx="8" data-role="block" class="hd-dk13"/>
-  <text data-role="block-label" data-owner="huff" x="1140" y="524" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">huffman_encoder</text>
-  <text data-role="block-label" data-owner="huff" x="1140" y="539" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">standard DC/AC tables</text>
-  <text data-role="block-label" data-owner="huff" x="1140" y="554" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">HUFF_BANKS-deep ring</text>
-  <rect id="zigzag" x="1360" y="486" width="220" height="96" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4" rx="8" data-role="block" class="hd-dk13"/>
-  <text data-role="block-label" data-owner="zigzag" x="1470" y="524" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">zigzag_reorder</text>
-  <text data-role="block-label" data-owner="zigzag" x="1470" y="539" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">ROM address remap</text>
-  <text data-role="block-label" data-owner="zigzag" x="1470" y="554" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">double-buffered</text>
+  <rect id="packer" x="700" y="486" width="550" height="96" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4" rx="8" data-role="block" class="hd-dk13"/>
+  <text data-role="block-label" data-owner="packer" x="975" y="524" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">bitstream_packer</text>
+  <text data-role="block-label" data-owner="packer" x="975" y="539" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">bits to bytes</text>
+  <text data-role="block-label" data-owner="packer" x="975" y="554" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">FF to FF 00 stuffing</text>
+  <rect id="huff" x="1360" y="486" width="220" height="96" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4" rx="8" data-role="block" class="hd-dk13"/>
+  <text data-role="block-label" data-owner="huff" x="1470" y="524" text-anchor="middle" font-size="14" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" fill="#1f2937" class="hd-dk11">huffman_encoder</text>
+  <text data-role="block-label" data-owner="huff" x="1470" y="539" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">zigzag-order input ring</text>
+  <text data-role="block-label" data-owner="huff" x="1470" y="554" text-anchor="middle" font-size="14" font-weight="400" opacity="0.85" fill="#1f2937" class="hd-dk11">HUFF_BANKS deep</text>
   <mask id="edge-label-clearance" maskUnits="userSpaceOnUse">
     <rect width="1921" height="656" fill="#ffffff"/>
     <rect x="290.1" y="117.0" width="49.9" height="19.0" fill="#000000"/>
     <rect x="608.0" y="117.0" width="74.0" height="19.0" fill="#000000"/>
     <rect x="945.5" y="117.0" width="59.0" height="19.0" fill="#000000"/>
     <rect x="1290.5" y="117.0" width="29.0" height="19.0" fill="#000000"/>
-    <rect x="1512.7" y="322.5" width="98.2" height="19.0" fill="#000000"/>
-    <rect x="1290.5" y="509.0" width="29.0" height="19.0" fill="#000000"/>
-    <rect x="938.2" y="509.0" width="73.6" height="19.0" fill="#000000"/>
+    <rect x="1512.7" y="328.5" width="98.2" height="19.0" fill="#000000"/>
+    <rect x="1268.2" y="509.0" width="73.6" height="19.0" fill="#000000"/>
     <rect x="616.7" y="509.0" width="56.5" height="19.0" fill="#000000"/>
     <rect x="283.0" y="509.0" width="64.0" height="19.0" fill="#000000"/>
     <rect x="279.6" y="313.0" width="70.7" height="19.0" fill="#000000"/>
@@ -109,37 +104,35 @@
     <rect x="617.0" y="297.0" width="44.0" height="19.0" fill="#000000"/>
     <rect x="862.2" y="208.0" width="60.7" height="19.0" fill="#000000"/>
     <rect x="1148.0" y="253.0" width="112.4" height="19.0" fill="#000000"/>
-    <rect x="609.6" y="387.0" width="70.7" height="19.0" fill="#000000"/>
-    <rect x="816.0" y="439.5" width="82.4" height="19.0" fill="#000000"/>
-    <rect x="1025.9" y="449.0" width="63.2" height="19.0" fill="#000000"/>
+    <rect x="692.1" y="418.0" width="70.7" height="19.0" fill="#000000"/>
+    <rect x="981.0" y="465.8" width="82.4" height="19.0" fill="#000000"/>
+    <rect x="1172.6" y="439.5" width="63.2" height="19.0" fill="#000000"/>
   </mask>
   <path id="edge_video_in_to_rgb2yuv" d="M 260.0,142.0 L 370.0,142.0" stroke="#5C5C00" stroke-width="2.2" fill="none" marker-end="url(#ah-stream)" mask="url(#edge-label-clearance)" data-role="edge" data-from="video_in" data-to="rgb2yuv" class="hd-dk14"/>
   <path id="edge_rgb2yuv_to_ibuf" d="M 590.0,142.0 L 700.0,142.0" stroke="#5C5C00" stroke-width="2.2" fill="none" marker-end="url(#ah-stream)" mask="url(#edge-label-clearance)" data-role="edge" data-from="rgb2yuv" data-to="ibuf" class="hd-dk14"/>
   <path id="edge_ibuf_to_dct" d="M 920.0,142.0 L 1030.0,142.0" stroke="#374151" stroke-width="1.4" fill="none" marker-end="url(#ah-thin)" mask="url(#edge-label-clearance)" data-role="edge" data-from="ibuf" data-to="dct" class="hd-dk15"/>
   <path id="edge_dct_to_quant" d="M 1250.0,142.0 L 1360.0,142.0" stroke="#374151" stroke-width="1.4" fill="none" marker-end="url(#ah-thin)" mask="url(#edge-label-clearance)" data-role="edge" data-from="dct" data-to="quant" class="hd-dk15"/>
-  <path id="edge_quant_to_zigzag" d="M 1506.7,190.0 L 1506.7,474.0 L 1470.0,474.0 L 1470.0,486.0" stroke="#374151" stroke-width="1.4" fill="none" marker-end="url(#ah-thin)" mask="url(#edge-label-clearance)" data-role="edge" data-from="quant" data-to="zigzag" class="hd-dk15"/>
-  <path id="edge_zigzag_to_huff" d="M 1360.0,534.0 L 1250.0,534.0" stroke="#374151" stroke-width="1.4" fill="none" marker-end="url(#ah-thin)" mask="url(#edge-label-clearance)" data-role="edge" data-from="zigzag" data-to="huff" class="hd-dk15"/>
-  <path id="edge_huff_to_packer" d="M 1030.0,534.0 L 920.0,534.0" stroke="#374151" stroke-width="1.4" fill="none" marker-end="url(#ah-thin)" mask="url(#edge-label-clearance)" data-role="edge" data-from="huff" data-to="packer" class="hd-dk15"/>
+  <path id="edge_quant_to_huff" d="M 1506.7,190.0 L 1506.7,486.0" stroke="#374151" stroke-width="1.4" fill="none" marker-end="url(#ah-thin)" mask="url(#edge-label-clearance)" data-role="edge" data-from="quant" data-to="huff" class="hd-dk15"/>
+  <path id="edge_huff_to_packer" d="M 1360.0,534.0 L 1250.0,534.0" stroke="#374151" stroke-width="1.4" fill="none" marker-end="url(#ah-thin)" mask="url(#edge-label-clearance)" data-role="edge" data-from="huff" data-to="packer" class="hd-dk15"/>
   <path id="edge_packer_to_jfif" d="M 700.0,534.0 L 590.0,534.0" stroke="#5C5C00" stroke-width="2.2" fill="none" marker-end="url(#ah-stream)" mask="url(#edge-label-clearance)" data-role="edge" data-from="packer" data-to="jfif" class="hd-dk14"/>
   <path id="edge_jfif_to_jpeg_out" d="M 370.0,534.0 L 260.0,534.0" stroke="#5C5C00" stroke-width="2.2" fill="none" marker-end="url(#ah-stream)" mask="url(#edge-label-clearance)" data-role="edge" data-from="jfif" data-to="jpeg_out" class="hd-dk14"/>
   <path id="edge_host_to_regs" d="M 260.0,338.0 L 370.0,338.0" stroke="#0D47A1" stroke-width="2.5" fill="none" marker-end="url(#ah-axil)" mask="url(#edge-label-clearance)" data-role="edge" data-from="host" data-to="regs" class="hd-dk16"/>
   <path id="edge_regs_to_fsm" d="M 590.0,354.0 L 602.0,354.0 L 602.0,363.3 L 700.0,363.3" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="regs" data-to="fsm" class="hd-dk17"/>
   <path id="edge_fsm_to_regs" d="M 700.0,326.7 L 688.0,326.7 L 688.0,322.0 L 590.0,322.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="regs" class="hd-dk17"/>
-  <path id="edge_fsm_to_ibuf" d="M 975.0,290.0 L 975.0,202.0 L 810.0,202.0 L 810.0,190.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="ibuf" data-net="fsm/seq" class="hd-dk17"/>
-  <path id="edge_fsm_to_quant" d="M 975.0,290.0 L 975.0,278.0 L 1433.3,278.0 L 1433.3,190.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="quant" data-net="fsm/seq" class="hd-dk17"/>
-  <path id="edge_fsm_to_jfif" d="M 975.0,400.0 L 975.0,412.0 L 480.0,412.0 L 480.0,486.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="jfif" data-net="fsm/seq" class="hd-dk17"/>
-  <path id="edge_fsm_to_packer" d="M 975.0,400.0 L 975.0,412.0 L 810.0,412.0 L 810.0,486.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="packer" data-net="fsm/seq" class="hd-dk17"/>
-  <path id="edge_fsm_to_huff" d="M 975.0,400.0 L 975.0,474.0 L 1140.0,474.0 L 1140.0,486.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="huff" data-net="fsm/seq" class="hd-dk17"/>
+  <path id="edge_fsm_to_ibuf" d="M 975.0,290.0 L 975.0,202.0 L 810.0,202.0 L 810.0,190.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="ibuf" data-net="fsm/seq/top" class="hd-dk17"/>
+  <path id="edge_fsm_to_quant" d="M 975.0,290.0 L 975.0,278.0 L 1433.3,278.0 L 1433.3,190.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="quant" data-net="fsm/seq/top" class="hd-dk17"/>
+  <path id="edge_fsm_to_jfif" d="M 975.0,400.0 L 975.0,412.0 L 480.0,412.0 L 480.0,486.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="jfif" data-net="fsm/seq/bottom" class="hd-dk17"/>
+  <path id="edge_fsm_to_packer" d="M 975.0,400.0 L 975.0,486.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="packer" data-net="fsm/seq/bottom" class="hd-dk17"/>
+  <path id="edge_fsm_to_huff" d="M 975.0,400.0 L 975.0,464.5 L 1433.3,464.5 L 1433.3,486.0" stroke="#B45309" stroke-width="1.6" fill="none" marker-end="url(#ah-ctl)" stroke-dasharray="5,4" mask="url(#edge-label-clearance)" data-role="edge" data-from="fsm" data-to="huff" data-net="fsm/seq/bottom" class="hd-dk17"/>
   <circle cx="975.0" cy="278.0" r="3.5" fill="#B45309" data-role="junction" class="hd-dk6"/>
-  <circle cx="810.0" cy="412.0" r="3.5" fill="#B45309" data-role="junction" class="hd-dk6"/>
+  <circle cx="975.0" cy="464.5" r="3.5" fill="#B45309" data-role="junction" class="hd-dk6"/>
   <circle cx="975.0" cy="412.0" r="3.5" fill="#B45309" data-role="junction" class="hd-dk6"/>
   <text data-role="edge-label" data-owner="edge_video_in_to_rgb2yuv" x="315.0" y="131.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">16/24b</text>
   <text data-role="edge-label" data-owner="edge_rgb2yuv_to_ibuf" x="645.0" y="131.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">16b YUYV</text>
   <text data-role="edge-label" data-owner="edge_ibuf_to_dct" x="975.0" y="131.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">8b, -128</text>
   <text data-role="edge-label" data-owner="edge_dct_to_quant" x="1305.0" y="131.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">16b</text>
-  <text data-role="edge-label" data-owner="edge_quant_to_zigzag" x="1561.8" y="337.2" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">16b quantized</text>
-  <text data-role="edge-label" data-owner="edge_zigzag_to_huff" x="1305.0" y="523.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">16b</text>
-  <text data-role="edge-label" data-owner="edge_huff_to_packer" x="975.0" y="523.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">code + len</text>
+  <text data-role="edge-label" data-owner="edge_quant_to_huff" x="1561.8" y="343.2" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">16b quantized</text>
+  <text data-role="edge-label" data-owner="edge_huff_to_packer" x="1305.0" y="523.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">code + len</text>
   <text data-role="edge-label" data-owner="edge_packer_to_jfif" x="645.0" y="523.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">8b scan</text>
   <text data-role="edge-label" data-owner="edge_jfif_to_jpeg_out" x="315.0" y="523.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">AXI-S 8b</text>
   <text data-role="edge-label" data-owner="edge_host_to_regs" x="315.0" y="327.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">AXI-L 32b</text>
@@ -147,9 +140,9 @@
   <text data-role="edge-label" data-owner="edge_fsm_to_regs" x="639.0" y="311.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">status</text>
   <text data-role="edge-label" data-owner="edge_fsm_to_ibuf" x="892.5" y="222.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">blk_start</text>
   <text data-role="edge-label" data-owner="edge_fsm_to_quant" x="1204.2" y="267.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">quality, comp_id</text>
-  <text data-role="edge-label" data-owner="edge_fsm_to_jfif" x="645.0" y="401.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">start/done</text>
-  <text data-role="edge-label" data-owner="edge_fsm_to_packer" x="857.2" y="454.2" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">flush, RSTn</text>
-  <text data-role="edge-label" data-owner="edge_fsm_to_huff" x="1057.5" y="463.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">DC reset</text>
+  <text data-role="edge-label" data-owner="edge_fsm_to_jfif" x="727.5" y="432.8" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">start/done</text>
+  <text data-role="edge-label" data-owner="edge_fsm_to_packer" x="1022.2" y="480.5" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">flush, RSTn</text>
+  <text data-role="edge-label" data-owner="edge_fsm_to_huff" x="1204.2" y="454.2" text-anchor="middle" font-size="15" fill="#1f2937" class="hd-dk0">DC reset</text>
   <rect id="legend_card" x="1665" y="70" width="240" height="286" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" rx="6" data-role="legend" class="hd-dk18"/>
   <text x="1785" y="98" text-anchor="middle" font-size="13" font-weight="700" fill="#1f2937" letter-spacing="0.4" class="hd-dk0">Functions</text>
   <rect x="1679" y="110" width="22" height="14" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.2" rx="2" class="hd-dk10"/>

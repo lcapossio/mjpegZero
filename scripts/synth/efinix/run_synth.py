@@ -158,7 +158,6 @@ def main():
         os.path.join(RTL_DIR, 'dct_2d.v'),
         os.path.join(RTL_DIR, 'input_buffer.v'),
         os.path.join(RTL_DIR, 'quantizer.v'),
-        os.path.join(RTL_DIR, 'zigzag_reorder.v'),
         os.path.join(RTL_DIR, 'huffman_encoder.v'),
         os.path.join(RTL_DIR, 'bitstream_packer.v'),
         os.path.join(RTL_DIR, 'jfif_writer.v'),

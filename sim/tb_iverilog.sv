@@ -13,7 +13,7 @@
 // Usage (iverilog + vvp):
 //   iverilog -g2012 -o sim.vvp \
 //     rtl/bram_sdp.v rtl/dct_1d.v rtl/dct_2d.v \
-//     rtl/input_buffer.v rtl/quantizer.v rtl/zigzag_reorder.v \
+//     rtl/input_buffer.v rtl/quantizer.v \
 //     rtl/huffman_encoder.v rtl/bitstream_packer.v rtl/jfif_writer.v \
 //     rtl/axi4_lite_regs.v rtl/mjpegzero_enc_top.v sim/tb_iverilog.sv
 //   vvp sim.vvp
@@ -134,7 +134,7 @@ module tb_iverilog;
 `ifdef HUFF_BANKS
     localparam TB_HUFF_BANKS = `HUFF_BANKS;
 `else
-    localparam TB_HUFF_BANKS = 8;
+    localparam TB_HUFF_BANKS = 4;
 `endif
 
 // Restart interval (DRI): >0 emits a DRI segment + RST markers every N MCUs.
@@ -143,6 +143,36 @@ module tb_iverilog;
     localparam TB_RESTART_INTERVAL = `RESTART_INTERVAL;
 `else
     localparam TB_RESTART_INTERVAL = 0;
+`endif
+
+// Runtime frame size. TB_MAX_WIDTH/TB_MAX_HEIGHT set the DUT's MAX_WIDTH/
+// MAX_HEIGHT (default: the IMG size). FRAME_DIMS (STREAM only): DIMS_HEX holds
+// one {height, width} word per frame, written to FRAME_DIM (0x18) before that
+// frame's first pixel, and TB_NUM_VEC is the total pixel count of all frames.
+// FRAME_DIMS also checks CAPS and the FRAME_DIM write sanitizing.
+// DIMS_EARLY (with FRAME_DIMS): write frame k+1's size right after frame k's
+// start-of-frame pixel is accepted instead, so frame k must keep the size it
+// latched at that pixel (with RGB_INPUT the pixel may still be inside the
+// converter, or stalled there, when the write lands).
+`ifdef TB_MAX_WIDTH
+    localparam MAX_WIDTH = `TB_MAX_WIDTH;
+`else
+    localparam MAX_WIDTH = IMG_WIDTH;
+`endif
+`ifdef TB_MAX_HEIGHT
+    localparam MAX_HEIGHT = `TB_MAX_HEIGHT;
+`else
+    localparam MAX_HEIGHT = IMG_HEIGHT;
+`endif
+`ifdef FRAME_DIMS
+    localparam TB_FRAME_DIMS = 1;
+`else
+    localparam TB_FRAME_DIMS = 0;
+`endif
+`ifdef DIMS_EARLY
+    localparam TB_DIMS_EARLY = 1;
+`else
+    localparam TB_DIMS_EARLY = 0;
 `endif
 
     // ========================================================================
@@ -191,6 +221,8 @@ module tb_iverilog;
     mjpegzero_enc_top #(
         .IMG_WIDTH     (IMG_WIDTH),
         .IMG_HEIGHT    (IMG_HEIGHT),
+        .MAX_WIDTH     (MAX_WIDTH),
+        .MAX_HEIGHT    (MAX_HEIGHT),
         .LITE_MODE     (TB_LITE_MODE),
         .LITE_QUALITY  (TB_LITE_QUALITY),
         .EXIF_ENABLE   (TB_EXIF_ENABLE),
@@ -232,10 +264,20 @@ module tb_iverilog;
     // ========================================================================
     // Test vector storage
     // ========================================================================
+`ifdef TB_NUM_VEC
+    localparam NUM_VEC = `TB_NUM_VEC;
+`else
     localparam NUM_VEC = TB_STREAM ? NUM_PIXELS * TB_NUM_FRAMES : NUM_PIXELS;
+`endif
+    // Pixels fed in the whole run (watchdog scaling)
+    localparam TOTAL_PIXELS = TB_STREAM ? NUM_VEC : NUM_PIXELS * TB_NUM_FRAMES;
     reg [TB_VID_DATA_W-1:0] vid_data [0:NUM_VEC-1];
+    reg [31:0] frame_dims [0:TB_NUM_FRAMES-1];   // FRAME_DIMS: {height, width}
 
     initial begin
+`ifdef FRAME_DIMS
+        $readmemh(`DIMS_HEX, frame_dims);
+`endif
 `ifdef TV_HEX_FILE
         $readmemh(`TV_HEX_FILE, vid_data);
 `else
@@ -424,11 +466,25 @@ module tb_iverilog;
     // Stimulus and validation
     // ========================================================================
     integer x, y, pixel_idx, frame_num;
+    integer fw, fh;          // this frame's width/height
     reg     mid_f0;          // pulses halfway through frame 0's input
     reg     axi_busy;        // serializes the side-channel AXI writes
     integer pass_cnt, fail_cnt;
     integer gap_cycles;
     reg [31:0] reg_val;
+
+    task check_reg(input [4:0] addr, input [31:0] expected, input [8*24-1:0] what);
+        begin
+            axi_read(addr, reg_val);
+            if (reg_val == expected) begin
+                $display("PASS: %0s = 0x%08h", what, reg_val);
+                pass_cnt = pass_cnt + 1;
+            end else begin
+                $display("FAIL: %0s = 0x%08h, expected 0x%08h", what, reg_val, expected);
+                fail_cnt = fail_cnt + 1;
+            end
+        end
+    endtask
 
     initial begin
         $display("====================================");
@@ -464,16 +520,45 @@ module tb_iverilog;
         axi_write(5'h0C, TB_TEST_QUALITY);  // Quality (full mode only; ignored in LITE_MODE)
         axi_write(5'h10, TB_RESTART_INTERVAL); // Restart interval (DRI); 0 = off
 
+        if (TB_FRAME_DIMS) begin
+            // CAPS, FRAME_DIM reset value, and write sanitizing (whole MCUs,
+            // 1 MCU minimum, capacity maximum)
+            check_reg(5'h1C, {MAX_HEIGHT[15:0], MAX_WIDTH[15:0]}, "CAPS");
+            check_reg(5'h18, {IMG_HEIGHT[15:0], IMG_WIDTH[15:0]}, "FRAME_DIM reset");
+            axi_write(5'h18, 32'h0000_0000);
+            check_reg(5'h18, {16'd8, 16'd16}, "FRAME_DIM <- 0x0");
+            axi_write(5'h18, 32'hFFFF_FFFF);
+            check_reg(5'h18, {MAX_HEIGHT[15:0], MAX_WIDTH[15:0]}, "FRAME_DIM <- all ones");
+            axi_write(5'h18, {16'd21, 16'd37});
+            check_reg(5'h18, {(MAX_HEIGHT < 16 ? MAX_HEIGHT[15:0] : 16'd16),
+                              (MAX_WIDTH  < 32 ? MAX_WIDTH[15:0]  : 16'd32)},
+                      "FRAME_DIM <- 21/37");
+        end
+
         repeat(600) @(posedge clk); // Wait for Q-table update
 
         // Feed TB_NUM_FRAMES frames; wait for each JPEG output before next
         // (STREAM: back to back, no wait)
         for (frame_num = 0; frame_num < TB_NUM_FRAMES; frame_num = frame_num + 1) begin
-            $display("[%0t] Feeding frame %0d/%0d (%0d pixels)...",
-                     $time, frame_num, TB_NUM_FRAMES - 1, NUM_PIXELS);
-            pixel_idx = TB_STREAM ? frame_num * NUM_PIXELS : 0;
-            for (y = 0; y < IMG_HEIGHT; y = y + 1) begin
-                for (x = 0; x < IMG_WIDTH; x = x + 1) begin
+            fw = IMG_WIDTH;
+            fh = IMG_HEIGHT;
+            if (TB_FRAME_DIMS) begin
+                // Takes effect at this frame's start-of-frame word, while the
+                // previous frame is still being encoded
+                fw = frame_dims[frame_num][15:0];
+                fh = frame_dims[frame_num][31:16];
+                if (!TB_DIMS_EARLY || frame_num == 0) begin
+                    wait(!axi_busy);
+                    axi_write(5'h18, frame_dims[frame_num]);
+                end
+            end
+            $display("[%0t] Feeding frame %0d/%0d (%0dx%0d, %0d pixels)...",
+                     $time, frame_num, TB_NUM_FRAMES - 1, fw, fh, fw * fh);
+            // STREAM: each frame reads the next slice of the vector file
+            if (!TB_STREAM || frame_num == 0)
+                pixel_idx = 0;
+            for (y = 0; y < fh; y = y + 1) begin
+                for (x = 0; x < fw; x = x + 1) begin
                     // Random backpressure gap: ~10% of pixels get 1-3 idle cycles
                     if (TB_RANDOM_GAPS) begin
                         lfsr_step;
@@ -485,13 +570,22 @@ module tb_iverilog;
                             repeat(gap_cycles) @(negedge clk);
                         end
                     end
+                    if (TB_FRAME_DIMS && TB_DIMS_EARLY && y == 0 && x == 1 &&
+                        frame_num < TB_NUM_FRAMES - 1) begin
+                        // next frame's size, right after this frame's SOF
+                        // pixel (accepted at the last posedge: drop valid first)
+                        @(negedge clk);
+                        s_axis_vid_tvalid = 0;
+                        wait(!axi_busy);
+                        axi_write(5'h18, frame_dims[frame_num + 1]);
+                    end
                     @(negedge clk);
                     s_axis_vid_tvalid = 1;
                     s_axis_vid_tuser  = (x == 0 && y == 0) ? 1 : 0;
-                    s_axis_vid_tlast  = (x == IMG_WIDTH - 1) ? 1 : 0;
+                    s_axis_vid_tlast  = (x == fw - 1) ? 1 : 0;
                     s_axis_vid_tdata  = vid_data[pixel_idx];
                     pixel_idx = pixel_idx + 1;
-                    if (frame_num == 0 && y == IMG_HEIGHT / 2 && x == 0)
+                    if (frame_num == 0 && y == fh / 2 && x == 0)
                         mid_f0 = 1;
                     while (!s_axis_vid_tready) @(negedge clk);
                 end
@@ -540,7 +634,7 @@ module tb_iverilog;
             fail_cnt = fail_cnt + 1;
         end
 
-        if (output_byte_cnt > 100 && output_byte_cnt < NUM_PIXELS * 3 + 4096) begin
+        if (output_byte_cnt > 100 && output_byte_cnt < MAX_WIDTH * MAX_HEIGHT * 3 + 4096) begin
             $display("PASS: Output size %0d bytes is reasonable", output_byte_cnt);
             pass_cnt = pass_cnt + 1;
         end else begin
@@ -672,7 +766,7 @@ module tb_iverilog;
     // Watchdog
     // ========================================================================
     initial begin
-        #(50_000_000 + 200 * NUM_PIXELS * TB_NUM_FRAMES);
+        #(50_000_000 + 200 * TOTAL_PIXELS);
         $display("WATCHDOG TIMEOUT");
         $display("Output bytes so far: %0d", output_byte_cnt);
         $finish;

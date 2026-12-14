@@ -39,8 +39,7 @@ Source list:
 | `input_buffer.vhd` | YUYV de-interleave and MCU input buffering |
 | `dct_1d.vhd`, `dct_2d.vhd` | Forward DCT pipeline |
 | `quantizer.vhd` | Quantization and reciprocal table update pipeline |
-| `zigzag_reorder.vhd` | Zigzag order buffering |
-| `huffman_encoder.vhd` | JPEG Huffman entropy encoder |
+| `huffman_encoder.vhd` | JPEG Huffman entropy encoder (writes its input ring in zigzag order) |
 | `bitstream_packer.vhd` | Bit packing and byte stuffing |
 | `jfif_writer.vhd` | JFIF/JPEG marker and header writer |
 | `rgb_to_ycbcr.vhd` | Optional RGB input conversion |

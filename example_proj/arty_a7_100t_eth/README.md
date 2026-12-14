@@ -300,8 +300,10 @@ build at 130.9 MHz used approximately:
 |----:|---:|-----------:|----:|----:|
 | 7,347 | 6,863 | 96 / 135 | 21 | +0.003 ns |
 
-The exact WNS varies by placement. The encoder runs in full/runtime-quality mode
-with `HUFF_BANKS=8`; the fabric clock is below the still demo's 150 MHz target to
+The exact WNS varies by placement. That build predates the core resource
+reduction and used `HUFF_BANKS=8`; a rebuild now gets the leaner core
+(`HUFF_BANKS=4`, about 10 fewer DSPs) and has not been measured yet. The encoder runs
+in full/runtime-quality mode; the fabric clock is below the still demo's 150 MHz target to
 close the combined VTPG + encoder + Ethernet design on the Arty A7-100T.
 
 ## Limitations

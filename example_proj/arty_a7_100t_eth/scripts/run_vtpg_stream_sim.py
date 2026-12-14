@@ -51,7 +51,7 @@ FRAMES = 4
 SOURCES = (
     [os.path.join(REPO, 'rtl', f) for f in (
         'bram_sdp.v', 'dct_1d.v', 'dct_2d.v', 'input_buffer.v', 'quantizer.v',
-        'zigzag_reorder.v', 'huffman_encoder.v', 'bitstream_packer.v',
+        'huffman_encoder.v', 'bitstream_packer.v',
         'jfif_writer.v', 'axi4_lite_regs.v', 'rgb_to_ycbcr.v', 'mjpegzero_enc_top.v')]
     + [os.path.join(REPO, 'example_proj', 'common', 'rtl', f) for f in (
         'axi_init.v', 'demo_jpeg_buffer.v', 'jpeg_capture.v')]

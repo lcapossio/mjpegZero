@@ -11,7 +11,6 @@ target specific entropy-path bugs. Each bench prints 'ALL TESTS PASSED' on
 success and 'SOME TESTS FAILED' (or times out) on failure.
 
 These benches guard bugs that the full-encoder golden does NOT reliably catch:
-  * tb_zigzag_gapless      — gapless double-buffer cross-block leak (zigzag_reorder)
   * tb_packer_backpressure — codes dropped when bp_ready ignores the output slot
   * tb_packer_restart      — tail bits dropped when a restart arrives with >=8 bits
 
@@ -31,7 +30,6 @@ BUILD_DIR  = os.path.join(PROJ_DIR, 'build', 'sim_verify')
 
 # bench name -> RTL sources it needs (besides the bench file itself)
 BENCHES = [
-    ('tb_zigzag_gapless',      ['zigzag_reorder.v']),
     ('tb_packer_backpressure', ['bitstream_packer.v']),
     ('tb_packer_restart',      ['bitstream_packer.v']),
 ]

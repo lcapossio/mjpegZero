@@ -5,17 +5,25 @@
 // ============================================================================
 // 1D 8-point Forward DCT (Scaled Fixed-Point)
 // ============================================================================
-// Implements the 1D forward DCT using the Loeffler/Ligtenberg/Moschytz
-// algorithm, which requires only 11 multiplications and 29 additions for
-// a complete 8-point DCT.
+// Matrix-multiply DCT with even/odd decomposition:
+//   C[k] = sum_{n=0}^{7} x[n] * c[k][n]
+// Every row of the 13-bit cosine table is exactly symmetric (k even) or
+// antisymmetric (k odd) about its centre, c[k][7-n] = (-1)^k * c[k][n], so
+//   C[k] = sum_{n=0}^{3} c[k][n] * (x[n] + (-1)^k * x[7-n])
+// is an integer identity: 4 multiplies per coefficient instead of 8, with
+// results bit-identical to the full 8-tap product.
 //
 // Input:  8 samples, 12-bit signed (11-bit + sign), presented serially
 // Output: 8 DCT coefficients, 16-bit signed, presented serially
 //
 // Pipeline: accepts one 8-sample row per 8 clocks, outputs one row per 8 clocks
-// Latency: 3 clock cycles from last input to first output
+// Latency: 4 clock cycles from the row snapshot to its first output
 //
-// Uses DSP48E1-friendly multiply-add operations.
+// DSP48E1 mapping: x[n] / x[7-n] snapshots -> D / A registers, the +/- is the
+// pre-adder (ADREG, chosen per cycle by k parity), coefficient -> B register,
+// product -> MREG. Keep that structure (no clock enables on the pre-add,
+// coefficient and product registers, a dedicated parity register) or the
+// synthesis tool falls back to fabric adders and duplicates the snapshot.
 // ============================================================================
 
 module dct_1d (
@@ -39,7 +47,6 @@ module dct_1d (
     // Input collection - gather 8 samples into registers
     // ========================================================================
     reg signed [11:0] x [0:7];
-    reg signed [11:0] xc [0:7];  // Compute copy: snapshot of x[] for multiply phase
     reg [2:0] in_cnt;
     reg       in_row_ready;
 
@@ -61,29 +68,28 @@ module dct_1d (
         end
     end
 
-    // Snapshot x[] into xc[] when a row is complete.
-    // This prevents corruption when the next row's samples arrive
-    // back-to-back, overwriting x[] while the multiply phase reads it.
+    // Snapshot the butterfly operands when a row is complete, so the next
+    // row's samples can arrive back-to-back into x[] while this row computes.
+    reg signed [11:0] d_snap [0:3];   // x[n]
+    reg signed [11:0] a_snap [0:3];   // x[7-n]
     integer m;
     always @(posedge clk) begin
         if (in_row_ready) begin
-            for (m = 0; m < 8; m = m + 1)
-                xc[m] <= x[m];
+            for (m = 0; m < 4; m = m + 1) begin
+                d_snap[m] <= x[m];
+                a_snap[m] <= x[7-m];
+            end
         end
     end
 
     // ========================================================================
-    // DCT computation using matrix multiply approach
-    // C[k] = sum_{n=0}^{7} x[n] * cos_table[k][n]
-    //
-    // Fixed-point cosine coefficients scaled by 2^12 = 4096
-    // DCT matrix: C[k][n] = alpha(k) * cos((2n+1)*k*pi/16)
-    // alpha(0) = 1/sqrt(8), alpha(k) = sqrt(2/8) for k>0
-    // ========================================================================
-
     // Cosine coefficient ROM (8x8 matrix, 13-bit signed values)
     // Row k, column n: round(alpha(k) * cos((2n+1)*k*pi/16) * 4096)
-    // These match the DCT_MATRIX from Python scaled by 2^12
+    // alpha(0) = 1/sqrt(8), alpha(k) = sqrt(2/8) for k>0
+    // These match the DCT_MATRIX from Python scaled by 2^12. Only columns 0..3
+    // are read (the even/odd identity above supplies columns 4..7); the full
+    // table is kept so the symmetry is visible.
+    // ========================================================================
     reg signed [12:0] cos_rom [0:63];
 
     initial begin
@@ -114,27 +120,10 @@ module dct_1d (
     end
 
     // ========================================================================
-    // Pipeline stage 1: Multiply and accumulate (one output coeff per clock)
-    // For each output coefficient k, compute:
-    //   C[k] = sum_{n=0}^{7} x[n] * cos_rom[k*8+n]
-    // We pipeline this as 8 multiplies accumulated over 1 clock using DSPs
+    // Output coefficient sequencer: k = 0..7, one per clock after a snapshot
     // ========================================================================
-
     reg [2:0] calc_k;         // Current output coefficient index
     reg       calc_active;
-
-    // Multiply-accumulate: compute all 8 products and sum them
-    // Using pipelined approach: compute partial products then sum
-    // Width analysis: 12-bit input * 13-bit coeff = 25-bit product
-    //   Sum of 2 prods needs 26 bits, sum of 4 needs 27, sum of 8 needs 28
-    //   All operands are SIGNED — use plain signed arithmetic (no concatenation)
-    reg signed [24:0] prod [0:7];  // 12-bit * 13-bit = 25-bit products
-    reg signed [25:0] sum_01, sum_23, sum_45, sum_67;  // Sum of 2: 26-bit
-    reg signed [26:0] sum_0123, sum_4567;               // Sum of 4: 27-bit
-
-    // Pipeline control
-    reg pipe_s1_valid, pipe_s2_valid, pipe_s3_valid;
-    reg pipe_s1_last, pipe_s2_last, pipe_s3_last;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -153,73 +142,76 @@ module dct_1d (
         end
     end
 
-    // Stage 1: Multiply (1 clock)
+    // k parity (= calc_k[0]) as its own register: it drives the DSP pre-adder
+    // add/subtract select (INMODE), which wants a dedicated register.
+    reg sub_r;
+    always @(posedge clk) begin
+        if (!rst_n)            sub_r <= 1'b0;
+        else if (in_row_ready) sub_r <= 1'b0;
+        else if (calc_active)  sub_r <= ~sub_r;
+    end
+
+    // ========================================================================
+    // Datapath
+    //   stage 1: ad[n]   = x[n] +/- x[7-n]   (13 bits), coef[n] = c[k][n]
+    //   stage 2: prod[n] = ad[n] * coef[n]   (26 bits)
+    //   stage 3: pairwise sums               (27 bits)
+    //   output : (sum + 2^11) >>> 12, rounded and truncated to 16 bits
+    // Widths match the original 8-tap tree (a 28-bit total), so the rounding
+    // and truncation are identical.
+    // ========================================================================
+    reg signed [12:0] ad   [0:3];
+    reg signed [12:0] coef [0:3];
+    reg signed [25:0] prod [0:3];
+    reg signed [26:0] sum_01, sum_23;
+
+    reg p1_valid, p2_valid, p3_valid;
+    reg p1_last,  p2_last,  p3_last;
+
     integer n;
     always @(posedge clk) begin
-        if (!rst_n) begin
-            pipe_s1_valid <= 1'b0;
-            pipe_s1_last  <= 1'b0;
-        end else begin
-            pipe_s1_valid <= calc_active;
-            pipe_s1_last  <= calc_active && (calc_k == 3'd7);
-            if (calc_active) begin
-                for (n = 0; n < 8; n = n + 1) begin
-                    prod[n] <= xc[n] * cos_rom[{calc_k, n[2:0]}];
-                end
-            end
+        // Constant column indices: Vivado xsim misreads a bit-slice of the
+        // integer loop variable inside the index concatenation
+        coef[0] <= cos_rom[{calc_k, 3'd0}];
+        coef[1] <= cos_rom[{calc_k, 3'd1}];
+        coef[2] <= cos_rom[{calc_k, 3'd2}];
+        coef[3] <= cos_rom[{calc_k, 3'd3}];
+        for (n = 0; n < 4; n = n + 1) begin
+            if (sub_r) ad[n] <= d_snap[n] - a_snap[n];
+            else       ad[n] <= d_snap[n] + a_snap[n];
+            prod[n] <= ad[n] * coef[n];
+        end
+        if (p2_valid) begin
+            sum_01 <= prod[0] + prod[1];
+            sum_23 <= prod[2] + prod[3];
         end
     end
 
-    // Stage 2: Pairwise addition (1 clock)
     always @(posedge clk) begin
         if (!rst_n) begin
-            pipe_s2_valid <= 1'b0;
-            pipe_s2_last  <= 1'b0;
-        end else begin
-            pipe_s2_valid <= pipe_s1_valid;
-            pipe_s2_last  <= pipe_s1_last;
-            if (pipe_s1_valid) begin
-                // Signed addition: narrower prod (25-bit) auto sign-extends
-                // to match the 26-bit sum register width
-                sum_01 <= prod[0] + prod[1];
-                sum_23 <= prod[2] + prod[3];
-                sum_45 <= prod[4] + prod[5];
-                sum_67 <= prod[6] + prod[7];
-            end
-        end
-    end
-
-    // Stage 3: Final accumulation + scaling (1 clock)
-    // Divide by 2^12 to remove the cosine scaling factor
-    always @(posedge clk) begin
-        if (!rst_n) begin
-            pipe_s3_valid <= 1'b0;
-            pipe_s3_last  <= 1'b0;
-        end else begin
-            pipe_s3_valid <= pipe_s2_valid;
-            pipe_s3_last  <= pipe_s2_last;
-            if (pipe_s2_valid) begin
-                sum_0123 <= sum_01 + sum_23;
-                sum_4567 <= sum_45 + sum_67;
-            end
-        end
-    end
-
-    // Output stage: sum and shift
-    always @(posedge clk) begin
-        if (!rst_n) begin
+            p1_valid  <= 1'b0;
+            p2_valid  <= 1'b0;
+            p3_valid  <= 1'b0;
+            p1_last   <= 1'b0;
+            p2_last   <= 1'b0;
+            p3_last   <= 1'b0;
             out_valid <= 1'b0;
             out_last  <= 1'b0;
             out_data  <= 16'd0;
         end else begin
-            out_valid <= pipe_s3_valid;
-            out_last  <= pipe_s3_last;
-            if (pipe_s3_valid) begin
-                // Scale: divide by 2^12 with rounding
-                // Add 2^11 = 2048 for rounding before shift
-                // All operands are signed → >>> is arithmetic right shift
+            p1_valid  <= calc_active;
+            p1_last   <= calc_active && (calc_k == 3'd7);
+            p2_valid  <= p1_valid;
+            p2_last   <= p1_last;
+            p3_valid  <= p2_valid;
+            p3_last   <= p2_last;
+            out_valid <= p3_valid;
+            out_last  <= p3_last;
+            if (p3_valid) begin
+                // Scale: divide by 2^12 with rounding (add 2^11 first).
+                // All operands are signed → >>> is arithmetic right shift.
                 /* verilator lint_off WIDTHTRUNC */
-                out_data <= (sum_0123 + sum_4567 + 28'sd2048) >>> 12;  // intentional 28→16 truncation
+                out_data <= (sum_01 + sum_23 + 28'sd2048) >>> 12;  // intentional 28→16 truncation
                 /* verilator lint_on WIDTHTRUNC */
             end
         end

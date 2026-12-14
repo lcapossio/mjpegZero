@@ -26,7 +26,6 @@ _COMMON_SOURCES = (
     "dct_1d.v",
     "dct_2d.v",
     "quantizer.v",
-    "zigzag_reorder.v",
     "huffman_encoder.v",
     "bitstream_packer.v",
     "jfif_writer.v",
@@ -42,8 +41,10 @@ class MjpegZeroConfig:
 
     lite_mode: int = 1
     lite_quality: int = 95
-    img_width: int = 1280
+    img_width: int = 1280      # default frame size (FRAME_DIM reset value)
     img_height: int = 720
+    max_width: int = 0         # largest runtime frame size; 0 = img_width/img_height
+    max_height: int = 0
     exif_enable: int = 0
     exif_x_res: int = 72
     exif_y_res: int = 72
@@ -162,6 +163,8 @@ class MjpegZero:
             p_LITE_QUALITY=int(cfg.lite_quality),
             p_IMG_WIDTH=int(cfg.img_width),
             p_IMG_HEIGHT=int(cfg.img_height),
+            p_MAX_WIDTH=int(cfg.max_width),
+            p_MAX_HEIGHT=int(cfg.max_height),
             p_EXIF_ENABLE=int(cfg.exif_enable),
             p_EXIF_X_RES=int(cfg.exif_x_res),
             p_EXIF_Y_RES=int(cfg.exif_y_res),

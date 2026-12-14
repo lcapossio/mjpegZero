@@ -33,7 +33,11 @@ module bram_sdp #(
     localparam ADDR_W     = $clog2(DEPTH);
     localparam SEL_BITS   = (N_TILES <= 1) ? 1 : $clog2(N_TILES);
     localparam INNER_W    = (N_TILES <= 1) ? ADDR_W : (ADDR_W - SEL_BITS);
-    localparam integer TILE_WORDS = 2 ** INNER_W;   // < TILE_DEPTH only for a small single tile
+    // Last tile sized to what it holds (power of two), so e.g. a 2K remainder
+    // maps to a RAMB18 instead of a half-empty RAMB36.
+    localparam integer LAST_DEPTH = DEPTH - (N_TILES - 1) * TILE_DEPTH;
+    localparam integer LAST_W     = (N_TILES <= 1) ? INNER_W :
+                                    ((LAST_DEPTH > 1) ? $clog2(LAST_DEPTH) : 1);
 
     wire [SEL_BITS-1:0] rsel_now;
     reg  [SEL_BITS-1:0] rsel_d1;
@@ -61,7 +65,10 @@ module bram_sdp #(
     genvar gi;
     generate
         for (gi = 0; gi < N_TILES; gi = gi + 1) begin : g_tile
-            reg [WIDTH-1:0] mem [0:TILE_WORDS-1];
+            // Tile address width: LAST_W for the last tile, INNER_W otherwise
+            // (written inline: a localparam inside a generate loop is not
+            // Verilog-2001).
+            reg [WIDTH-1:0] mem [0:(2**((gi == N_TILES - 1) ? LAST_W : INNER_W))-1];
             reg [WIDTH-1:0] rdata_r;
             reg [WIDTH-1:0] rdata_q;
 
@@ -75,8 +82,8 @@ module bram_sdp #(
 
             always @(posedge clk) begin
                 if (tile_we)
-                    mem[waddr[INNER_W-1:0]] <= wdata;
-                rdata_r <= mem[raddr[INNER_W-1:0]];
+                    mem[waddr[((gi == N_TILES - 1) ? LAST_W : INNER_W)-1:0]] <= wdata;
+                rdata_r <= mem[raddr[((gi == N_TILES - 1) ? LAST_W : INNER_W)-1:0]];
                 rdata_q <= rdata_r;
             end
 

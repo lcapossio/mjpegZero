@@ -160,7 +160,6 @@ def main():
          os.path.join(VHDL_DIR, 'huffman_encoder.vhd'),
          os.path.join(VHDL_DIR, 'bitstream_packer.vhd'),
          os.path.join(VHDL_DIR, 'rgb_to_ycbcr.vhd'),
-         os.path.join(VHDL_DIR, 'zigzag_reorder.vhd'),
          os.path.join(VHDL_DIR, 'jfif_writer.vhd'),
          os.path.join(VHDL_DIR, 'mjpegzero_enc_top.vhd')], cwd=build_dir)
 

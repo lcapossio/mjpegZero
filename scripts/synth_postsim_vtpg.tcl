@@ -7,7 +7,7 @@ set proj_dir   [file normalize [file join $script_dir ..]]
 set rtl_dir    [file join $proj_dir rtl]
 set src_files [list \
     $rtl_dir/bram_sdp.v $rtl_dir/dct_1d.v $rtl_dir/dct_2d.v $rtl_dir/input_buffer.v \
-    $rtl_dir/quantizer.v $rtl_dir/zigzag_reorder.v $rtl_dir/huffman_encoder.v \
+    $rtl_dir/quantizer.v $rtl_dir/huffman_encoder.v \
     $rtl_dir/bitstream_packer.v $rtl_dir/jfif_writer.v $rtl_dir/axi4_lite_regs.v \
     $rtl_dir/mjpegzero_enc_top.v ]
 set output_dir [file join $proj_dir build postsim_vtpg]

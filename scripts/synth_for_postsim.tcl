@@ -49,7 +49,6 @@ set src_files [list \
     $rtl_dir/dct_2d.v \
     $rtl_dir/input_buffer.v \
     $rtl_dir/quantizer.v \
-    $rtl_dir/zigzag_reorder.v \
     $rtl_dir/huffman_encoder.v \
     $rtl_dir/bitstream_packer.v \
     $rtl_dir/jfif_writer.v \

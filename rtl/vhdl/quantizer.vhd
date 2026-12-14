@@ -362,7 +362,10 @@ begin
                 if in_sob = '1' then
                     lookup_idx := 0;
                 else
-                    lookup_idx := to_integer(coeff_idx);
+                    -- Coefficients arrive in the DCT's column-major order
+                    -- (stream index c = {u, v} carries F[v][u]); the tables
+                    -- are raster-ordered, so look up {c(2:0), c(5:3)}.
+                    lookup_idx := to_integer(coeff_idx(2 downto 0) & coeff_idx(5 downto 3));
                 end if;
 
                 if in_valid = '1' and in_sob = '1' then

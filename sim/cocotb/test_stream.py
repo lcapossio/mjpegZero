@@ -15,6 +15,12 @@
 #   STREAM_RESTART   RESTART interval (MCUs)
 #   STREAM_GAPS      1 = random input valid gaps
 #   STREAM_TOGGLE_EN 1 = clear CTRL.enable for 3000 cycles mid-frame 0
+#   STREAM_DIMS      (optional) per-frame sizes "WxH,WxH,..." written to
+#                    FRAME_DIM before each frame's first pixel; also checks
+#                    CAPS (STREAM_MAX_W/H) and the FRAME_DIM write sanitizing
+#   STREAM_DIMS_EARLY 1 = write frame k+1's size right after frame k's
+#                    start-of-frame pixel is accepted instead (frame k keeps
+#                    the size it latched at that pixel)
 
 import os
 import random
@@ -34,6 +40,12 @@ GAPS = os.environ.get("STREAM_GAPS", "0") == "1"
 TOGGLE_EN = os.environ.get("STREAM_TOGGLE_EN", "0") == "1"
 OUT = Path(os.environ["STREAM_OUT"])
 HEX = Path(os.environ["STREAM_HEX"])
+DIMS = [tuple(int(v) for v in d.split("x"))
+        for d in os.environ.get("STREAM_DIMS", "").split(",") if d]
+MAX_W = int(os.environ.get("STREAM_MAX_W", W))
+MAX_H = int(os.environ.get("STREAM_MAX_H", H))
+FRAME_DIMS = DIMS or [(W, H)] * FRAMES
+DIMS_EARLY = os.environ.get("STREAM_DIMS_EARLY", "0") == "1"
 
 
 def _i(sig):
@@ -123,7 +135,8 @@ class Axi:
 @cocotb.test()
 async def stream(dut):
     vid = [int(tok, 16) for tok in HEX.read_text().split()]
-    assert len(vid) == W * H * FRAMES, f"{HEX}: {len(vid)} words, expected {W * H * FRAMES}"
+    total = sum(w * h for w, h in FRAME_DIMS)
+    assert len(vid) == total, f"{HEX}: {len(vid)} words, expected {total}"
     frames = []
     rng = random.Random(0x5EED)
 
@@ -159,6 +172,22 @@ async def stream(dut):
     await axi.write(0x10, RESTART)       # RESTART interval
     await axi.write(0x00, 0x1)           # CTRL: enable
 
+    if DIMS:
+        # CAPS, FRAME_DIM reset value, and write sanitizing (whole MCUs,
+        # 1 MCU minimum, capacity maximum)
+        async def expect(addr, want, what):
+            got = await axi.read(addr)
+            assert got == want, f"{what}: 0x{got:08X}, expected 0x{want:08X}"
+        await expect(0x1C, (MAX_H << 16) | MAX_W, "CAPS")
+        await expect(0x18, (H << 16) | W, "FRAME_DIM reset")
+        await axi.write(0x18, 0x0000_0000)
+        await expect(0x18, (8 << 16) | 16, "FRAME_DIM <- 0x0")
+        await axi.write(0x18, 0xFFFF_FFFF)
+        await expect(0x18, (MAX_H << 16) | MAX_W, "FRAME_DIM <- all ones")
+        await axi.write(0x18, (21 << 16) | 37)
+        await expect(0x18, (min(16, MAX_H) << 16) | min(32, MAX_W), "FRAME_DIM <- 21/37")
+        dut._log.info("CAPS/FRAME_DIM sanitize checks OK")
+
     async def mid_frame():
         if QUALITY2 is not None:
             dut._log.info(f"mid-frame 0: QUALITY <= {QUALITY2}")
@@ -173,10 +202,25 @@ async def stream(dut):
     # Feed all frames back to back (next SOF right after the last pixel)
     idx = 0
     for f in range(FRAMES):
-        for y in range(H):
-            if f == 0 and y == H // 2:
+        fw, fh = FRAME_DIMS[f]
+        if DIMS and (not DIMS_EARLY or f == 0):
+            # takes effect at this frame's start-of-frame word, while the
+            # previous frame is still being encoded (drop valid first so the
+            # previous frame's last word is not accepted again)
+            await FallingEdge(dut.clk)
+            dut.s_axis_vid_tvalid.value = 0
+            await axi.write(0x18, (fh << 16) | fw)
+        for y in range(fh):
+            if f == 0 and y == fh // 2:
                 cocotb.start_soon(mid_frame())
-            for x in range(W):
+            for x in range(fw):
+                if DIMS and DIMS_EARLY and y == 0 and x == 1 and f + 1 < FRAMES:
+                    # next frame's size, right after this frame's SOF pixel
+                    # was accepted (drop valid first)
+                    await FallingEdge(dut.clk)
+                    dut.s_axis_vid_tvalid.value = 0
+                    nw, nh = FRAME_DIMS[f + 1]
+                    await axi.write(0x18, (nh << 16) | nw)
                 await FallingEdge(dut.clk)
                 if GAPS:
                     while rng.random() < 0.25:
@@ -184,7 +228,7 @@ async def stream(dut):
                         await FallingEdge(dut.clk)
                 dut.s_axis_vid_tvalid.value = 1
                 dut.s_axis_vid_tuser.value = 1 if (x == 0 and y == 0) else 0
-                dut.s_axis_vid_tlast.value = 1 if x == W - 1 else 0
+                dut.s_axis_vid_tlast.value = 1 if x == fw - 1 else 0
                 dut.s_axis_vid_tdata.value = vid[idx]
                 idx += 1
                 while _i(dut.s_axis_vid_tready) == 0:
@@ -194,7 +238,7 @@ async def stream(dut):
     dut.s_axis_vid_tlast.value = 0
     dut.s_axis_vid_tuser.value = 0
 
-    for _ in range(200 * W * H + 100000):
+    for _ in range(200 * total + 100000):
         if len(frames) >= FRAMES:
             break
         await RisingEdge(dut.clk)

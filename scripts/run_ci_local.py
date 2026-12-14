@@ -186,7 +186,7 @@ def job_verify():
 def _lint_top(lite_mode, rgb_input):
     rtl = [
         'rtl/bram_sdp.v', 'rtl/dct_1d.v', 'rtl/dct_2d.v',
-        'rtl/input_buffer.v', 'rtl/quantizer.v', 'rtl/zigzag_reorder.v',
+        'rtl/input_buffer.v', 'rtl/quantizer.v',
         'rtl/huffman_encoder.v', 'rtl/bitstream_packer.v', 'rtl/jfif_writer.v',
         'rtl/axi4_lite_regs.v', 'rtl/rgb_to_ycbcr.v', 'rtl/mjpegzero_enc_top.v',
     ]
@@ -198,7 +198,7 @@ def _lint_top(lite_mode, rgb_input):
 
 def job_rtl_lint():
     individual = [
-        'rtl/dct_1d.v', 'rtl/zigzag_reorder.v', 'rtl/bitstream_packer.v',
+        'rtl/dct_1d.v', 'rtl/bitstream_packer.v',
         'rtl/axi4_lite_regs.v', 'rtl/rgb_to_ycbcr.v', 'rtl/jfif_writer.v',
     ]
     steps = []
@@ -243,8 +243,9 @@ def job_rtl_sim():
         prereqs_modules=['numpy', 'PIL'],
         steps=[
             ('generate test image',         py('python/test_encoder.py')),
-            ('unit benches (zigzag / packer / restart)',
+            ('unit benches (packer / restart)',
              py('python/run_unit_benches.py')),
+            ('generate test vectors',       py('python/generate_test_vectors.py')),
             ('throughput guard (Q100 row 0, >= 75 fps)',
              py('python/measure_throughput.py', '--quality', '100', '--rows', '0',
                 '--min-fps', '75')),
@@ -288,12 +289,17 @@ def job_rtl_sim():
 STREAM_VERILOG = [
     (),
     ('--quality2', '120', '--restart', '2'),
-    ('--quality', '30', '--huff-banks', '4', '--gaps'),
+    ('--quality', '30', '--huff-banks', '8', '--gaps'),
     ('--lite', '--toggle-enable', '--huff-banks', '2'),
     ('--quality', '10', '--quality2', '0'),
     ('--lite', '--quality', '95', '--restart', '3', '--gaps'),
     ('--rgb', '--exif', '--restart', '3'),
     ('--width', '4096', '--height', '8', '--frames', '2'),
+    ('--dims', '128x24,64x8,256x16,16x8', '--frames', '5', '--gaps'),
+    ('--width', '64', '--height', '8', '--dims', '2048x8,48x8', '--frames', '3',
+     '--lite', '--restart', '2', '--dims-early'),
+    ('--rgb', '--quality', '100', '--dims', '64x16,32x8', '--frames', '4',
+     '--huff-banks', '2', '--dims-early'),
 ]
 
 # VHDL stream variants, byte-compared against the Verilog testbench
@@ -303,8 +309,10 @@ STREAM_VHDL = [
     _VS + ('--quality2', '30', '--restart', '3', '--gaps'),
     _VS + ('--lite', '--quality', '95', '--restart', '1', '--toggle-enable'),
     _VS + ('--rgb', '--huff-banks', '2', '--restart', '5'),
-    _VS + ('--exif', '--quality', '100', '--quality2', '0', '--huff-banks', '4'),
+    _VS + ('--exif', '--quality', '100', '--quality2', '0', '--huff-banks', '8'),
     _VS + ('--lite', '--rgb', '--exif', '--gaps'),
+    _VS + ('--dims', '64x16,32x8,128x8', '--frames', '4', '--restart', '2', '--quality2', '40', '--dims-early'),
+    _VS + ('--rgb', '--quality', '100', '--dims', '64x16,32x8', '--frames', '4', '--gaps', '--dims-early'),
 ]
 
 
@@ -362,13 +370,16 @@ def job_cocotb_dual():
 VHDL_LINT_SOURCES = [
     'mjpegzero_pkg', 'axi4_lite_regs', 'bram_sdp', 'input_buffer', 'dct_1d',
     'dct_2d', 'quantizer', 'huffman_encoder', 'bitstream_packer',
-    'rgb_to_ycbcr', 'zigzag_reorder', 'jfif_writer', 'mjpegzero_enc_top',
+    'rgb_to_ycbcr', 'jfif_writer', 'mjpegzero_enc_top',
     'demo_jpeg_buffer', 'synth_timing_wrapper',
 ]
 
 
 def job_vhdl_lint():
-    workdir = os.path.join('build', 'ghdl_lint')
+    # Per-platform library: a work-obj93.cf written by WSL GHDL records
+    # /mnt/c/... source paths, and Windows GHDL then rejects every unit as
+    # "also defined in file" (and vice versa).
+    workdir = os.path.join('build', f'ghdl_lint_{sys.platform}')
     os.makedirs(os.path.join(PROJ_DIR, workdir), exist_ok=True)
     return run_job(
         'vhdl-lint',

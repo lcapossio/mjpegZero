@@ -7,8 +7,12 @@ use ieee.numeric_std.all;
 
 entity axi4_lite_regs is
     generic (
-        LITE_MODE : natural := 0;
-        LITE_QUALITY : natural := 95
+        LITE_MODE  : natural := 0;
+        IMG_WIDTH  : natural := 1280;   -- FRAME_DIM reset width
+        IMG_HEIGHT : natural := 720;    -- FRAME_DIM reset height
+        MAX_WIDTH  : natural := 1280;   -- largest accepted width (multiple of 16)
+        MAX_HEIGHT : natural := 720;    -- largest accepted height (multiple of 8)
+        LITE_QUALITY : natural := 95    -- read-only encoding quality in Lite mode
     );
     port (
         clk   : in  std_logic;
@@ -36,6 +40,8 @@ entity axi4_lite_regs is
         ctrl_soft_reset       : out std_logic;
         ctrl_quality          : out std_logic_vector(6 downto 0);
         ctrl_restart_interval : out std_logic_vector(15 downto 0);
+        ctrl_width            : out std_logic_vector(15 downto 0);
+        ctrl_height           : out std_logic_vector(15 downto 0);
 
         sts_busy             : in std_logic;
         sts_frame_done_pulse : in std_logic;
@@ -60,6 +66,12 @@ architecture rtl of axi4_lite_regs is
     signal reg_quality : std_logic_vector(31 downto 0) := std_logic_vector(to_unsigned(95, 32));
     signal reg_restart : std_logic_vector(31 downto 0) := (others => '0');
 
+    constant DIM_RST : std_logic_vector(31 downto 0) :=
+        std_logic_vector(to_unsigned(IMG_HEIGHT, 16)) & std_logic_vector(to_unsigned(IMG_WIDTH, 16));
+    constant CAPS    : std_logic_vector(31 downto 0) :=
+        std_logic_vector(to_unsigned(MAX_HEIGHT, 16)) & std_logic_vector(to_unsigned(MAX_WIDTH, 16));
+    signal reg_dim     : std_logic_vector(31 downto 0) := DIM_RST;
+
     signal wr_addr     : std_logic_vector(4 downto 0) := (others => '0');
     signal wr_data     : std_logic_vector(31 downto 0) := (others => '0');
     signal wr_strb     : std_logic_vector(3 downto 0) := (others => '0');
@@ -73,6 +85,19 @@ architecture rtl of axi4_lite_regs is
     begin
         return (old_val and not mask) or (new_val and mask);
     end function merge;
+
+    -- FRAME_DIM sanitizing: whole MCUs only, 1 MCU minimum, buffer maximum
+    function dim_sanitize(v : std_logic_vector(31 downto 0)) return std_logic_vector is
+        variable w, h : unsigned(15 downto 0);
+    begin
+        w := unsigned(v(15 downto 4)) & "0000";
+        h := unsigned(v(31 downto 19)) & "000";
+        if w < 16 then w := to_unsigned(16, 16); end if;
+        if w > MAX_WIDTH then w := to_unsigned(MAX_WIDTH, 16); end if;
+        if h < 8 then h := to_unsigned(8, 16); end if;
+        if h > MAX_HEIGHT then h := to_unsigned(MAX_HEIGHT, 16); end if;
+        return std_logic_vector(h) & std_logic_vector(w);
+    end function dim_sanitize;
 
 begin
 
@@ -98,6 +123,8 @@ begin
     ctrl_soft_reset <= reg_ctrl(1);
     ctrl_quality <= reg_quality(6 downto 0);
     ctrl_restart_interval <= reg_restart(15 downto 0);
+    ctrl_width <= reg_dim(15 downto 0);
+    ctrl_height <= reg_dim(31 downto 16);
 
     g_mask : for b in 0 to 3 generate
         strb_mask(8*b+7 downto 8*b) <= (others => wr_strb(b));
@@ -122,6 +149,7 @@ begin
                     reg_quality <= std_logic_vector(to_unsigned(LITE_QUALITY, 32));
                 end if;
                 reg_restart <= (others => '0');
+                reg_dim <= DIM_RST;
             else
                 if s_axi_awvalid = '1' and awready_i = '1' then
                     wr_addr <= s_axi_awaddr;
@@ -156,6 +184,8 @@ begin
                             end if;
                         when "100" =>
                             reg_restart <= merge(reg_restart, wr_data, strb_mask);
+                        when "110" =>
+                            reg_dim <= dim_sanitize(merge(reg_dim, wr_data, strb_mask));
                         when others =>
                             null;
                     end case;
@@ -197,8 +227,10 @@ begin
                             rdata_r <= reg_restart;
                         when "101" =>
                             rdata_r <= sts_frame_size;
-                        when others =>
-                            rdata_r <= (others => '0');
+                        when "110" =>
+                            rdata_r <= reg_dim;
+                        when others =>  -- "111": CAPS
+                            rdata_r <= CAPS;
                     end case;
                 elsif rvalid_r = '1' and s_axi_rready = '1' then
                     rvalid_r <= '0';

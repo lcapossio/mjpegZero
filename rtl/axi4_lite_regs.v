@@ -5,7 +5,7 @@
 // ============================================================================
 // AXI4-Lite Register Interface
 // ============================================================================
-// Register map (5-bit address, 6 registers):
+// Register map (5-bit address, 8 registers):
 //   0x00: CTRL       [0]=enable, [1]=soft_reset
 //   0x04: STATUS     [0]=busy, [1]=frame_done (W1C)
 //   0x08: FRAME_CNT  (RO) completed frame count
@@ -13,10 +13,20 @@
 //                    Lite mode reads LITE_QUALITY and ignores writes
 //   0x10: RESTART    [15:0]=restart interval in MCUs (0=disabled)
 //   0x14: FRAME_SIZE (RO) byte count of last completed frame
+//   0x18: FRAME_DIM  [15:0]=width, [31:16]=height of the next frame
+//                    (reset IMG_WIDTH/IMG_HEIGHT). A write is sanitized:
+//                    width rounded down to a multiple of 16 and clamped to
+//                    16..MAX_WIDTH, height to a multiple of 8 in 8..MAX_HEIGHT;
+//                    reads return the sanitized value
+//   0x1C: CAPS       (RO) [15:0]=MAX_WIDTH, [31:16]=MAX_HEIGHT
 // ============================================================================
 
 module axi4_lite_regs #(
-    parameter LITE_MODE = 0,       // 1 = fixed quality, writes ignored
+    parameter LITE_MODE  = 0,       // 1 = fixed quality, writes ignored
+    parameter IMG_WIDTH  = 1280,    // FRAME_DIM reset width
+    parameter IMG_HEIGHT = 720,     // FRAME_DIM reset height
+    parameter MAX_WIDTH  = 1280,    // largest accepted width (multiple of 16)
+    parameter MAX_HEIGHT = 720,     // largest accepted height (multiple of 8)
     parameter [31:0] LITE_QUALITY = 32'd95
 ) (
     input  wire        clk,
@@ -48,6 +58,8 @@ module axi4_lite_regs #(
     output wire        ctrl_soft_reset,
     output wire [6:0]  ctrl_quality,
     output wire [15:0] ctrl_restart_interval,
+    output wire [15:0] ctrl_width,
+    output wire [15:0] ctrl_height,
 
     // Status inputs
     input  wire        sts_busy,
@@ -63,11 +75,19 @@ module axi4_lite_regs #(
     reg [31:0] reg_status;
     reg [31:0] reg_quality;
     reg [31:0] reg_restart;
+    reg [31:0] reg_dim;
+
+    localparam [15:0] W_RST = IMG_WIDTH[15:0];
+    localparam [15:0] H_RST = IMG_HEIGHT[15:0];
+    localparam [15:0] W_MAX = MAX_WIDTH[15:0];
+    localparam [15:0] H_MAX = MAX_HEIGHT[15:0];
 
     assign ctrl_enable           = reg_ctrl[0];
     assign ctrl_soft_reset       = reg_ctrl[1];
     assign ctrl_quality          = reg_quality[6:0];
     assign ctrl_restart_interval = reg_restart[15:0];
+    assign ctrl_width            = reg_dim[15:0];
+    assign ctrl_height           = reg_dim[31:16];
 
     // ========================================================================
     // Write channel
@@ -97,6 +117,27 @@ module axi4_lite_regs #(
         end
     endfunction
 
+    // FRAME_DIM sanitizing: whole MCUs only, 1 MCU minimum, buffer maximum
+    function [31:0] dim_sanitize;
+        /* verilator lint_off UNUSEDSIGNAL */
+        input [31:0] v;     // sub-MCU bits [18:16] and [3:0] are dropped
+        /* verilator lint_on UNUSEDSIGNAL */
+        reg   [15:0] w, h;
+        begin
+            // Function locals, not state: Verilator 5.032 still flags them
+            // BLKSEQ when the function is called from a clocked block
+            /* verilator lint_off BLKSEQ */
+            w = {v[15:4], 4'd0};
+            h = {v[31:19], 3'd0};
+            if (w < 16'd16) w = 16'd16;
+            if (w > W_MAX)  w = W_MAX;
+            if (h < 16'd8)  h = 16'd8;
+            if (h > H_MAX)  h = H_MAX;
+            /* verilator lint_on BLKSEQ */
+            dim_sanitize = {h, w};
+        end
+    endfunction
+
     always @(posedge clk) begin
         if (!rst_n) begin
             s_axi_bvalid  <= 1'b0;
@@ -110,6 +151,7 @@ module axi4_lite_regs #(
             reg_status    <= 32'd0;
             reg_quality   <= (LITE_MODE == 0) ? 32'd95 : LITE_QUALITY;
             reg_restart   <= 32'd0;
+            reg_dim       <= {H_RST, W_RST};
         end else begin
             if (s_axi_awvalid && s_axi_awready) begin
                 wr_addr     <= s_axi_awaddr;
@@ -138,6 +180,7 @@ module axi4_lite_regs #(
                     3'd3: if (LITE_MODE == 0)
                               reg_quality <= merge(reg_quality, wr_data, strb_mask);
                     3'd4: reg_restart <= merge(reg_restart, wr_data, strb_mask);
+                    3'd6: reg_dim     <= dim_sanitize(merge(reg_dim, wr_data, strb_mask));
                     default: ;
                 endcase
                 s_axi_bvalid <= 1'b1;
@@ -175,7 +218,8 @@ module axi4_lite_regs #(
                     3'd3: s_axi_rdata <= reg_quality;
                     3'd4: s_axi_rdata <= reg_restart;
                     3'd5: s_axi_rdata <= sts_frame_size;
-                    default: s_axi_rdata <= 32'd0;
+                    3'd6: s_axi_rdata <= reg_dim;
+                    default: s_axi_rdata <= {H_MAX, W_MAX};   // 3'd7: CAPS
                 endcase
             end else if (s_axi_rvalid && s_axi_rready) begin
                 s_axi_rvalid <= 1'b0;
