@@ -289,7 +289,7 @@ def job_rtl_sim():
 STREAM_VERILOG = [
     (),
     ('--quality2', '120', '--restart', '2'),
-    ('--quality', '30', '--huff-banks', '4', '--gaps'),
+    ('--quality', '30', '--huff-banks', '8', '--gaps'),
     ('--lite', '--toggle-enable', '--huff-banks', '2'),
     ('--quality', '10', '--quality2', '0'),
     ('--lite', '--quality', '95', '--restart', '3', '--gaps'),
@@ -309,7 +309,7 @@ STREAM_VHDL = [
     _VS + ('--quality2', '30', '--restart', '3', '--gaps'),
     _VS + ('--lite', '--quality', '95', '--restart', '1', '--toggle-enable'),
     _VS + ('--rgb', '--huff-banks', '2', '--restart', '5'),
-    _VS + ('--exif', '--quality', '100', '--quality2', '0', '--huff-banks', '4'),
+    _VS + ('--exif', '--quality', '100', '--quality2', '0', '--huff-banks', '8'),
     _VS + ('--lite', '--rgb', '--exif', '--gaps'),
     _VS + ('--dims', '64x16,32x8,128x8', '--frames', '4', '--restart', '2', '--quality2', '40', '--dims-early'),
     _VS + ('--rgb', '--quality', '100', '--dims', '64x16,32x8', '--frames', '4', '--gaps', '--dims-early'),

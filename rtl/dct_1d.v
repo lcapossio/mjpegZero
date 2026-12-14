@@ -170,8 +170,13 @@ module dct_1d (
 
     integer n;
     always @(posedge clk) begin
+        // Constant column indices: Vivado xsim misreads a bit-slice of the
+        // integer loop variable inside the index concatenation
+        coef[0] <= cos_rom[{calc_k, 3'd0}];
+        coef[1] <= cos_rom[{calc_k, 3'd1}];
+        coef[2] <= cos_rom[{calc_k, 3'd2}];
+        coef[3] <= cos_rom[{calc_k, 3'd3}];
         for (n = 0; n < 4; n = n + 1) begin
-            coef[n] <= cos_rom[{calc_k, 1'b0, n[1:0]}];
             if (sub_r) ad[n] <= d_snap[n] - a_snap[n];
             else       ad[n] <= d_snap[n] + a_snap[n];
             prod[n] <= ad[n] * coef[n];

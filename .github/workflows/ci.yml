@@ -329,8 +329,8 @@ jobs:
         run: python python/verify_stream.py
       - name: Stream — QUALITY change mid-frame (clamped 120 -> 100) + restart wrap
         run: python python/verify_stream.py --quality2 120 --restart 2
-      - name: Stream — Q<50, HUFF_BANKS=4, random gaps
-        run: python python/verify_stream.py --quality 30 --huff-banks 4 --gaps
+      - name: Stream — Q<50, HUFF_BANKS=8, random gaps
+        run: python python/verify_stream.py --quality 30 --huff-banks 8 --gaps
       - name: Stream — lite, ENABLE toggled mid-frame, HUFF_BANKS=2
         run: python python/verify_stream.py --lite --toggle-enable --huff-banks 2
       - name: Stream — QUALITY=0 clamps to 1
@@ -517,8 +517,8 @@ jobs:
         run: python python/verify_stream.py --sim cocotb-vhdl --xcheck --width 64 --height 16 --lite --quality 95 --restart 1 --toggle-enable
       - name: Stream VHDL — RGB input, HUFF_BANKS=2, restart 5 (vs Verilog)
         run: python python/verify_stream.py --sim cocotb-vhdl --xcheck --width 64 --height 16 --rgb --huff-banks 2 --restart 5
-      - name: Stream VHDL — EXIF, Q100 -> QUALITY=0 clamp, HUFF_BANKS=4 (vs Verilog)
-        run: python python/verify_stream.py --sim cocotb-vhdl --xcheck --width 64 --height 16 --exif --quality 100 --quality2 0 --huff-banks 4
+      - name: Stream VHDL — EXIF, Q100 -> QUALITY=0 clamp, HUFF_BANKS=8 (vs Verilog)
+        run: python python/verify_stream.py --sim cocotb-vhdl --xcheck --width 64 --height 16 --exif --quality 100 --quality2 0 --huff-banks 8
       - name: Stream VHDL — lite RGB + EXIF + gaps (vs Verilog)
         run: python python/verify_stream.py --sim cocotb-vhdl --xcheck --width 64 --height 16 --lite --rgb --exif --gaps
       - name: Stream VHDL — runtime FRAME_DIM written right after SOF, restart 2, QUALITY change (vs Verilog)

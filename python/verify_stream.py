@@ -27,7 +27,7 @@ Optional stress knobs:
                  must stall, not drop pixels)
   --restart N    restart interval in MCUs (use enough MCUs to wrap RST7->RST0)
   --gaps         random input valid gaps
-  --huff-banks N HUFF_BANKS=2/4/8
+  --huff-banks N HUFF_BANKS=2/4/8 (default 4, the core default)
   --rgb          RGB_INPUT=1 (24-bit RGB stream through rgb_to_ycbcr)
   --exif         EXIF_ENABLE=1 (every frame must carry the APP1/Exif segment)
   --dims WxH,... runtime frame size: frame k is dims[k % len] (written to
@@ -435,7 +435,7 @@ def main():
     ap.add_argument('--restart', type=int, default=0)
     ap.add_argument('--gaps', action='store_true')
     ap.add_argument('--toggle-enable', action='store_true')
-    ap.add_argument('--huff-banks', type=int, default=8)
+    ap.add_argument('--huff-banks', type=int, default=4)
     ap.add_argument('--rgb', action='store_true')
     ap.add_argument('--exif', action='store_true')
     ap.add_argument('--dims', default=None,
@@ -480,7 +480,7 @@ def main():
            + (f"_q2-{args.quality2}" if args.quality2 is not None else '')
            + (f"_rst{args.restart}" if args.restart else '')
            + ('_gaps' if args.gaps else '') + ('_en' if args.toggle_enable else '')
-           + (f"_hb{args.huff_banks}" if args.huff_banks != 8 else '')
+           + (f"_hb{args.huff_banks}" if args.huff_banks != 4 else '')
            + ('_rgb' if args.rgb else '') + ('_exif' if args.exif else '')
            + (('_d' + '-'.join(f'{w}x{h}' for w, h in sizes)
                + f'_max{args.max_width}x{args.max_height}'

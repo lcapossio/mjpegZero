@@ -41,7 +41,7 @@ SYNTH_TCL = ROOT / "scripts" / "synth" / "amd" / "run_core_synth.tcl"
 class Resources:
     lut: int
     ff: int
-    bram_tiles: int
+    bram_tiles: float  # Vivado reports half tiles (a lone RAMB18), e.g. 15.5
     ramb36: int
     ramb18: int
     dsp: int
@@ -56,6 +56,13 @@ def _first_int(pattern: str, text: str, default: Optional[int] = None) -> int:
     raise ValueError(f"pattern not found: {pattern}")
 
 
+def _first_float(pattern: str, text: str) -> float:
+    match = re.search(pattern, text, re.MULTILINE)
+    if match:
+        return float(match.group(1))
+    raise ValueError(f"pattern not found: {pattern}")
+
+
 def parse_utilization(path: Path) -> Resources:
     if not path.is_file():
         raise FileNotFoundError(path)
@@ -63,7 +70,7 @@ def parse_utilization(path: Path) -> Resources:
     return Resources(
         lut=_first_int(r"^\|\s*Slice LUTs\*?\s*\|\s*(\d+)\s*\|", text),
         ff=_first_int(r"^\|\s*Slice Registers\s*\|\s*(\d+)\s*\|", text),
-        bram_tiles=_first_int(r"^\|\s*Block RAM Tile\s*\|\s*(\d+)\s*\|", text),
+        bram_tiles=_first_float(r"^\|\s*Block RAM Tile\s*\|\s*(\d+(?:\.\d+)?)\s*\|", text),
         ramb36=_first_int(r"^\|\s*RAMB36E1\s*\|\s*(\d+)\s*\|", text, 0),
         ramb18=_first_int(r"^\|\s*RAMB18E1\s*\|\s*(\d+)\s*\|", text, 0),
         dsp=_first_int(r"^\|\s*DSPs\s*\|\s*(\d+)\s*\|", text),
@@ -209,11 +216,11 @@ def compare_mode(name: str, verilog: Resources, vhdl: Resources, pct: float, abs
     print(f"\n{name}")
     print("  HDL      LUT    FF  BRAM  RAMB36  RAMB18  DSP")
     print(
-        f"  Verilog {verilog.lut:5d} {verilog.ff:5d} {verilog.bram_tiles:5d}"
+        f"  Verilog {verilog.lut:5d} {verilog.ff:5d} {verilog.bram_tiles:5g}"
         f" {verilog.ramb36:7d} {verilog.ramb18:7d} {verilog.dsp:4d}"
     )
     print(
-        f"  VHDL    {vhdl.lut:5d} {vhdl.ff:5d} {vhdl.bram_tiles:5d}"
+        f"  VHDL    {vhdl.lut:5d} {vhdl.ff:5d} {vhdl.bram_tiles:5g}"
         f" {vhdl.ramb36:7d} {vhdl.ramb18:7d} {vhdl.dsp:4d}"
     )
 
